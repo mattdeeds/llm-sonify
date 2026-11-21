@@ -1,0 +1,37 @@
+"""Load mapping.toml, with optional overrides from another TOML file."""
+from __future__ import annotations
+
+import copy
+import tomllib
+from pathlib import Path
+
+PROJECT_DIR = Path(__file__).resolve().parent.parent
+DEFAULT_MAPPING = PROJECT_DIR / "mapping.toml"
+DEFAULT_CALIBRATION = PROJECT_DIR / "calibration"
+
+
+def _merge(base: dict, over: dict) -> dict:
+    out = copy.deepcopy(base)
+    for k, v in over.items():
+        if isinstance(v, dict) and isinstance(out.get(k), dict):
+            out[k] = _merge(out[k], v)
+        else:
+            out[k] = v
+    return out
+
+
+def load(path: str | Path | None = None) -> dict:
+    """The defaults in mapping.toml, merged with `path` if one is given.
+
+    A user file only needs the keys it changes.
+    """
+    with open(DEFAULT_MAPPING, "rb") as f:
+        cfg = tomllib.load(f)
+    if path is not None and Path(path).resolve() != DEFAULT_MAPPING:
+        with open(path, "rb") as f:
+            cfg = _merge(cfg, tomllib.load(f))
+    return cfg
+
+
+def model_slug(model_id: str) -> str:
+    return model_id.replace("/", "__")

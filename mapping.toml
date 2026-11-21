@@ -1,0 +1,24 @@
+# llm-sonify configuration. Every tunable lives here; CLI flags override a few.
+# Later sections are read by features.py (control signals), synth.py (sound)
+# and live.py. Units are in the key names where it matters.
+
+[model]
+id = "Qwen/Qwen3-0.6B"      # any HF causal LM that returns hidden states + attention weights
+device = "cpu"              # "cpu" or "mps"; CPU measured faster on the M3 Pro (25.8 vs 20.8 tok/s)
+dtype = "float32"
+prompt_format = "raw"       # "raw" = plain continuation; "chat" = chat template, thinking off
+
+[capture]
+max_new_tokens = 64
+decoding = "greedy"         # "greedy" or "sample"
+temperature = 0.8           # used when decoding = "sample"
+top_p = 0.95
+seed = 0
+top_k = 6                   # candidates recorded and played as the chord
+attention = true            # needs eager attention; turn off for speed
+far_tokens = 24             # attention beyond this many tokens back counts as "far"
+stop_at_eos = true
+
+[layers]
+n_bands = 4                 # layers split evenly into this many bands, early -> late
+bands = []                  # or explicit [start, end) pairs, e.g. [[0, 6], [6, 14], [14, 22], [22, 28]]

@@ -1,0 +1,164 @@
+"""sonify: listen to a local LLM think.
+
+    sonify "prompt" --out out.wav          capture, then render offline
+    sonify "prompt" --live                 generate and play at once
+    sonify capture "prompt" [--table]      capture only, write a trace
+"""
+from __future__ import annotations
+
+import argparse
+import math
+import re
+import sys
+from pathlib import Path
+
+import numpy as np
+
+from . import config
+from .bands import layer_bands
+
+
+def _slug(text: str, n: int = 40) -> str:
+    s = re.sub(r"[^a-zA-Z0-9]+", "_", text).strip("_").lower()
+    return s[:n] or "prompt"
+
+
+def _common(p: argparse.ArgumentParser) -> None:
+    p.add_argument("--mapping", default=None, help="TOML file overriding mapping.toml")
+    p.add_argument("--model", default=None, help="HF model id (overrides [model].id)")
+    p.add_argument("--device", default=None, help="cpu or mps")
+    p.add_argument("--max-new-tokens", type=int, default=None)
+    p.add_argument("--sample", action="store_true", help="sample instead of greedy")
+    p.add_argument("--seed", type=int, default=None)
+    p.add_argument("--chat", action="store_true", help="wrap the prompt in the chat template")
+
+
+def _cfg(args) -> dict:
+    cfg = config.load(args.mapping)
+    if args.model:
+        cfg["model"]["id"] = args.model
+    if args.device:
+        cfg["model"]["device"] = args.device
+    if args.max_new_tokens is not None:
+        cfg["capture"]["max_new_tokens"] = args.max_new_tokens
+    if args.sample:
+        cfg["capture"]["decoding"] = "sample"
+    if args.seed is not None:
+        cfg["capture"]["seed"] = args.seed
+    if args.chat:
+        cfg["model"]["prompt_format"] = "chat"
+    return cfg
+
+
+# ---------------------------------------------------------------- reporting
+def print_table(trace: dict, cfg: dict, file=sys.stdout) -> None:
+    """Per-token summary. Band activity here is each layer's update norm over
+    its median in *this* trace (before calibration exists), averaged per band."""
+    h, recs = trace["header"], trace["records"]
+    bands = layer_bands(cfg, h["n_layers"])
+    D = np.array([r["layer_delta"] for r in recs])  # [T, L]
+    rel = D / np.median(D, axis=0, keepdims=True)
+    band_act = np.stack([rel[:, a:b].mean(1) for a, b in bands], 1)
+    bl = " ".join(f"b{i}" for i in range(len(bands)))
+    print(f"{'i':>3} {'ph':2} {'token':14} {'H':>5} {'surp':>5} {'p':>5}  {'top-3':38} {bl:>{5 * len(bands)}}"
+          f" {'reach':>6} {'drift':>6}", file=file)
+    for r, ba in zip(recs, band_act):
+        tok = repr(r["text"])[1:-1][:14]
+        top = " ".join(f"{repr(t)[1:-1][:7]}:{p:.2f}" for t, p in zip(r["topk"]["text"][:3], r["topk"]["p"][:3]))
+        reach = np.mean(r["attn_reach"]) if "attn_reach" in r else float("nan")
+        print(f"{r['i']:>3} {r['phase'][0]:2} {tok:14} {r['entropy']:5.2f} {r['surprisal']:5.2f} {r['p']:5.2f}  "
+              f"{top[:38]:38} {' '.join(f'{x:4.2f}' for x in ba)} {reach:6.1f} {r['drift']:6.3f}", file=file)
+
+
+def sanity_report(trace: dict, file=sys.stdout) -> list[str]:
+    """Check shapes and ranges; print value ranges. Returns a list of problems."""
+    h, recs = trace["header"], trace["records"]
+    L, V, k = h["n_layers"], h["vocab_size"], h["capture"]["top_k"]
+    bad: list[str] = []
+    per_layer = ["layer_delta", "layer_rel", "attn_reach", "attn_reach_max", "attn_far", "attn_entropy", "attn_sink"]
+    for r in recs:
+        for key in per_layer:
+            if key in r and len(r[key]) != L:
+                bad.append(f"rec {r['i']}: {key} has {len(r[key])} values, expected {L}")
+        if len(r["topk"]["p"]) != k:
+            bad.append(f"rec {r['i']}: top-k has {len(r['topk']['p'])}")
+        if not (0 <= r["entropy"] <= math.log(V) + 1e-3):
+            bad.append(f"rec {r['i']}: entropy {r['entropy']} outside [0, ln V]")
+        if r["surprisal"] < -1e-4:
+            bad.append(f"rec {r['i']}: negative surprisal")
+        ps = r["topk"]["p"]
+        if any(a < b - 1e-6 for a, b in zip(ps, ps[1:])) or sum(ps) > 1 + 1e-3:
+            bad.append(f"rec {r['i']}: top-k probs not descending or sum > 1")
+        if r["phase"] == "gen" and h["capture"]["decoding"] == "greedy" and r["rank"] != 0:
+            bad.append(f"rec {r['i']}: greedy token has rank {r['rank']}")
+        if "attn_reach" in r:
+            if max(r["attn_reach_max"]) > r["pos"] + 1e-3 or min(r["attn_reach"]) < 0:
+                bad.append(f"rec {r['i']}: attention reach outside [0, pos={r['pos']}]")
+            for key in ("attn_far", "attn_entropy", "attn_sink"):
+                if not all(-1e-4 <= x <= 1 + 1e-4 for x in r[key]):
+                    bad.append(f"rec {r['i']}: {key} outside [0, 1]")
+        if not (-1e-4 <= r["drift"] <= 2):
+            bad.append(f"rec {r['i']}: drift {r['drift']} outside [0, 2]")
+
+    def rng(name, a):
+        a = np.asarray(a, float)
+        print(f"  {name:22} min {a.min():9.4g}  median {np.median(a):9.4g}  max {a.max():9.4g}", file=file)
+
+    print(f"\n{len(recs)} records ({sum(r['phase'] == 'gen' for r in recs)} generated), "
+          f"{L} layers, {h['n_heads']} heads, vocab {V}, ln V = {math.log(V):.2f} nats", file=file)
+    for key in ("entropy", "surprisal", "p", "drift", "drift_pre"):
+        rng(key, [r[key] for r in recs])
+    for key in per_layer:
+        if key in recs[0]:
+            a = np.array([r[key] for r in recs])
+            rng(key + " (all layers)", a)
+    D = np.array([r["layer_delta"] for r in recs])
+    med = np.median(D, 0)
+    print("  layer_delta median per layer: " + " ".join(f"{x:.0f}" for x in med), file=file)
+    if "attn_sink" in recs[0]:
+        S = np.median(np.array([r["attn_sink"] for r in recs]), 0)
+        print("  attn_sink median per layer:  " + " ".join(f"{x:.2f}" for x in S), file=file)
+    print("sanity: " + ("OK" if not bad else f"{len(bad)} problems"), file=file)
+    for b in bad[:20]:
+        print("  " + b, file=file)
+    return bad
+
+
+# --------------------------------------------------------------- commands
+def cmd_capture(argv: list[str]) -> int:
+    from .capture import Capturer, save_trace
+
+    p = argparse.ArgumentParser(prog="sonify capture", description="Capture a per-token trace")
+    p.add_argument("prompt")
+    p.add_argument("--trace", default=None, help="output JSONL (default traces/<prompt>.jsonl)")
+    p.add_argument("--table", action="store_true", help="print the per-token table and sanity checks")
+    _common(p)
+    args = p.parse_args(argv)
+    cfg = _cfg(args)
+    cap = Capturer(cfg)
+    trace = cap.run(args.prompt)
+    path = save_trace(trace, args.trace or config.PROJECT_DIR / "traces" / f"{_slug(args.prompt)}.jsonl")
+    e = trace["end"]
+    print(f"{e['n_gen']} tokens in {e['total_s']:.2f} s (prefill {trace['header']['prefill_s']:.3f} s), "
+          f"stop: {e['stop_reason']}; trace -> {path}")
+    print(f"text: {trace['header']['prompt']}│{e['text']}")
+    if args.table:
+        print()
+        print_table(trace, cfg)
+        sanity_report(trace)
+    return 0
+
+
+COMMANDS = {"capture": cmd_capture}
+
+
+def main(argv: list[str] | None = None) -> int:
+    argv = sys.argv[1:] if argv is None else argv
+    if argv and argv[0] in COMMANDS:
+        return COMMANDS[argv[0]](argv[1:])
+    print(__doc__)
+    return 2
+
+
+if __name__ == "__main__":
+    sys.exit(main())
