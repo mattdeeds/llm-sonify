@@ -18,7 +18,48 @@ top_k = 6                   # candidates recorded and played as the chord
 attention = true            # needs eager attention; turn off for speed
 far_tokens = 24             # attention beyond this many tokens back counts as "far"
 stop_at_eos = true
+# A few residual dimensions ("massive activations") carry 14-20% of some
+# layers' update energy in Qwen3-0.6B (dims 13, 35, 2). They are left out of
+# layer activity and drift. "auto" finds them at load: any dim whose share of
+# update energy in some layer exceeds massive_share x uniform. Or list them.
+massive_dims = "auto"
+massive_share = 50
 
 [layers]
 n_bands = 4                 # layers split evenly into this many bands, early -> late
 bands = []                  # or explicit [start, end) pairs, e.g. [[0, 6], [6, 14], [14, 22], [22, 28]]
+
+[calibration]
+max_new_tokens = 64
+decodings = ["greedy", "sample"]   # each prompt is run once per decoding
+
+[features]
+# Reach: "attn_reach_max" (the furthest-looking head) beats "attn_reach" (head
+# mean) for recall: one copying head isn't averaged away by 15 local ones.
+reach_source = "attn_reach_max"
+reach_depth = [0.5, 1.0]        # layers in the overall "reach" control, as a fraction of depth (late half)
+drift_source = "drift"          # "drift" (post-norm, what the LM head reads) or "drift_pre"
+accent_threshold = 0.8          # surprisal accent fires above this calibration percentile (0-1)
+
+[playback]
+tokens_per_sec = 4.0
+bpm = 0                         # if > 0, overrides tokens_per_sec: bpm / 60 * tokens_per_beat
+tokens_per_beat = 2
+prompt = "sweep"                # "sweep" plays prompt tokens as a fast intro; "skip" drops them
+sweep_s = 2.0
+sweep_gap_s = 0.5
+tail_s = 3.0                    # silence after the last token, for the echo tail
+
+# Attack/release of each control. An exact signal name wins over its family
+# (band0 -> band). At 4 tokens/s one token lasts 250 ms.
+[smoothing]
+start_value = 0.0
+default = { attack_ms = 30, release_ms = 200 }
+entropy = { attack_ms = 40, release_ms = 250 }
+surprisal = { attack_ms = 10, release_ms = 150 }
+drift = { attack_ms = 20, release_ms = 300 }
+band = { attack_ms = 80, release_ms = 500 }
+reach = { attack_ms = 120, release_ms = 900 }
+reach_abs = { attack_ms = 200, release_ms = 1500 }
+far = { attack_ms = 120, release_ms = 900 }
+attn_ent = { attack_ms = 80, release_ms = 500 }

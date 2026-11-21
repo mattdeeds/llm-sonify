@@ -1,0 +1,240 @@
+"""Raw trace -> control signals in [0, 1] -> smoothed control tracks.
+
+Three stages:
+
+1. `pre_signals`: per token, one number per signal, on a scale that is
+   comparable across layers and context lengths. Per-layer features are
+   robust z-scores against calibration (median/IQR per layer), averaged over
+   a layer band. Attention reach is detrended against context length first
+   (raw reach grows with position).
+2. `Normalizer`: maps each pre-signal through its calibration CDF, so 0.5 is
+   "typical text" and 0/1 are the calibration extremes. Mid-rank CDF, so ties
+   (attn_far is often exactly 0) land in the middle of their step.
+3. `ControlTrack`: places per-token values on the playback clock and smooths
+   them with separate attack and release times (an asymmetric one-pole,
+   evaluated in closed form so it is exact at any control rate).
+"""
+from __future__ import annotations
+
+import json
+from dataclasses import dataclass
+from pathlib import Path
+
+import numpy as np
+
+from .bands import layer_bands
+from .config import DEFAULT_CALIBRATION, model_slug
+
+SCALARS = ("entropy", "surprisal", "p", "drift", "drift_pre", "pos")
+PER_LAYER = ("layer_delta", "layer_delta_full", "layer_rel", "attn_reach",
+             "attn_reach_max", "attn_far", "attn_entropy", "attn_sink")
+
+
+def trace_arrays(records: list[dict]) -> dict[str, np.ndarray]:
+    """Records -> {name: [T] or [T, L] float arrays}."""
+    out = {k: np.array([r[k] for r in records], float) for k in SCALARS}
+    for k in PER_LAYER:
+        if k in records[0]:
+            out[k] = np.array([r[k] for r in records], float)
+    return out
+
+
+# ------------------------------------------------------------- calibration
+@dataclass
+class Calibration:
+    """Per-token feature arrays from the calibration run, plus derived stats."""
+    data: dict[str, np.ndarray]
+    meta: dict
+
+    @classmethod
+    def load(cls, model_id: str, directory: Path = DEFAULT_CALIBRATION) -> "Calibration":
+        base = Path(directory) / model_slug(model_id)
+        npz = Path(f"{base}.npz")
+        if not npz.exists():
+            raise FileNotFoundError(f"no calibration for {model_id} at {npz}; run `sonify calibrate`")
+        with np.load(npz) as z:
+            data = {k: z[k] for k in z.files}
+        meta = json.loads(Path(f"{base}.json").read_text())
+        return cls(data, meta)
+
+    def layer_stats(self, key: str) -> tuple[np.ndarray, np.ndarray]:
+        """Per-layer median and IQR (IQR floored so a flat layer can't blow up)."""
+        a = self.data[key]
+        med = np.median(a, 0)
+        q25, q75 = np.percentile(a, [25, 75], axis=0)
+        iqr = np.maximum(q75 - q25, 1e-3 * np.maximum(np.abs(med), 1e-6))
+        return med, iqr
+
+    def reach_trend(self, key: str) -> tuple[np.ndarray, np.ndarray, np.ndarray]:
+        """Per layer, log1p(reach) ~ a + b * log1p(pos): a robust line fit
+        (least squares, then refit without points beyond 3 MAD). Returns
+        a, b and the IQR of the residuals."""
+        y_all = np.log1p(self.data[key])  # [N, L]
+        x = np.log1p(self.data["pos"])
+        L = y_all.shape[1]
+        a, b, s = np.zeros(L), np.zeros(L), np.ones(L)
+        X = np.stack([np.ones_like(x), x], 1)
+        for l in range(L):
+            y = y_all[:, l]
+            coef = np.linalg.lstsq(X, y, rcond=None)[0]
+            r = y - X @ coef
+            mad = np.median(np.abs(r - np.median(r))) + 1e-9
+            keep = np.abs(r - np.median(r)) < 3 * 1.4826 * mad
+            coef = np.linalg.lstsq(X[keep], y[keep], rcond=None)[0]
+            r = y - X @ coef
+            q25, q75 = np.percentile(r, [25, 75])
+            a[l], b[l], s[l] = coef[0], coef[1], max(q75 - q25, 1e-3)
+        return a, b, s
+
+
+# ---------------------------------------------------------- pre-signals
+def _band_means(z: np.ndarray, bands) -> list[np.ndarray]:
+    return [z[:, a:b].mean(1) for a, b in bands]
+
+
+def pre_signals(A: dict[str, np.ndarray], cal: Calibration, cfg: dict, n_layers: int) -> dict[str, np.ndarray]:
+    """Per-token values, before the CDF. All arrays are [T]."""
+    fc = cfg["features"]
+    bands = layer_bands(cfg, n_layers)
+    out: dict[str, np.ndarray] = {
+        "entropy": A["entropy"],
+        "surprisal": A["surprisal"],
+        "drift": A[fc["drift_source"]],
+    }
+
+    med, iqr = cal.layer_stats("layer_delta")
+    z = (A["layer_delta"] - med) / iqr
+    for i, v in enumerate(_band_means(z, bands)):
+        out[f"band{i}"] = v
+
+    if "attn_reach" in A:
+        src = fc["reach_source"]
+        a, b, s = cal.reach_trend(src)
+        zr = (np.log1p(A[src]) - (a + b * np.log1p(A["pos"])[:, None])) / s
+        for i, v in enumerate(_band_means(zr, bands)):
+            out[f"reach{i}"] = v
+        lo, hi = fc["reach_depth"]
+        layers = list(range(int(round(lo * n_layers)), int(round(hi * n_layers))))
+        out["reach"] = zr[:, layers].mean(1)
+        out["reach_abs"] = np.log1p(A[src][:, layers].mean(1))
+        out["far"] = A["attn_far"].mean(1)
+        med, iqr = cal.layer_stats("attn_entropy")
+        ze = (A["attn_entropy"] - med) / iqr
+        for i, v in enumerate(_band_means(ze, bands)):
+            out[f"attn_ent{i}"] = v
+    return out
+
+
+# ----------------------------------------------------------- normalizing
+class Normalizer:
+    """Maps pre-signals into [0, 1] through their calibration CDFs."""
+
+    def __init__(self, cal: Calibration, cfg: dict, n_layers: int):
+        self.cal, self.cfg, self.n_layers = cal, cfg, n_layers
+        ref = pre_signals(cal.data, cal, cfg, n_layers)
+        self.ref = {k: np.sort(v) for k, v in ref.items()}
+
+    def cdf(self, name: str, x: np.ndarray) -> np.ndarray:
+        """Mid-rank empirical CDF, pinned to 0 at or below the calibration
+        minimum and 1 at or above its maximum (attn_far is exactly 0 for a
+        sixth of calibration tokens; "nothing far" should read as 0)."""
+        r = self.ref[name]
+        lo = np.searchsorted(r, x, "left")
+        hi = np.searchsorted(r, x, "right")
+        c = (lo + hi) / (2.0 * len(r))
+        return np.where(x <= r[0], 0.0, np.where(x >= r[-1], 1.0, c))
+
+    def __call__(self, records: list[dict], header: dict | None = None) -> dict[str, np.ndarray]:
+        if header is not None and header.get("massive_dims") != self.cal.meta["massive_dims"]:
+            import warnings
+            warnings.warn(f"trace massive dims {header.get('massive_dims')} differ from calibration's "
+                          f"{self.cal.meta['massive_dims']}; layer activity won't be comparable. Recapture.")
+        A = trace_arrays(records)
+        pre = pre_signals(A, self.cal, self.cfg, self.n_layers)
+        out = {k: self.cdf(k, v) for k, v in pre.items()}
+        thr = float(self.cfg["features"]["accent_threshold"])
+        out["accent"] = np.clip((out["surprisal"] - thr) / (1.0 - thr), 0.0, 1.0)
+        return out
+
+
+# ------------------------------------------------------------- the clock
+def token_onsets(records: list[dict], cfg: dict, mode: str = "clock") -> np.ndarray:
+    """Onset time in seconds of each record on the playback timeline.
+
+    clock: prompt tokens share a `sweep_s` intro (or are skipped: onset NaN),
+    generated tokens follow at the playback rate. real: the capture timestamps.
+    """
+    pc = cfg["playback"]
+    if mode == "real":
+        return np.array([r["t"] for r in records], float)
+    rate = float(pc["bpm"]) / 60.0 * float(pc["tokens_per_beat"]) if pc["bpm"] else float(pc["tokens_per_sec"])
+    n_prompt = sum(r["phase"] == "prompt" for r in records)
+    t = np.full(len(records), np.nan)
+    start = 0.0
+    if pc["prompt"] == "sweep" and n_prompt:
+        t[:n_prompt] = np.arange(n_prompt) * float(pc["sweep_s"]) / n_prompt
+        start = float(pc["sweep_s"]) + float(pc["sweep_gap_s"])
+    elif pc["prompt"] != "skip":
+        raise ValueError(f"[playback].prompt must be sweep or skip, not {pc['prompt']!r}")
+    n_gen = len(records) - n_prompt
+    t[n_prompt:] = start + np.arange(n_gen) / rate
+    return t
+
+
+def smoothing_for(name: str, cfg: dict) -> tuple[float, float]:
+    """(attack_s, release_s) for a signal: an exact [smoothing] key wins,
+    then its family (band, reach, attn_ent: the name without the digit)."""
+    sc = cfg["smoothing"]
+    fam = name.rstrip("0123456789")
+    d = sc.get(name) or sc.get(fam) or sc["default"]
+    return float(d["attack_ms"]) / 1000.0, float(d["release_ms"]) / 1000.0
+
+
+class ControlTrack:
+    """A step function (value v[k] from onset t[k]) through an asymmetric
+    one-pole: rises with time constant `attack`, falls with `release`.
+
+    Within one step the target is constant, so the filter output is exactly
+    y = v + (y0 - v) * exp(-dt / tau), with tau fixed for the whole step
+    (the output approaches the target without crossing it). That makes
+    evaluation exact at any time resolution, offline or block by block.
+    """
+
+    def __init__(self, onsets: np.ndarray, values: np.ndarray, attack: float, release: float, y0: float = 0.0):
+        ok = np.isfinite(onsets)
+        self.t = np.asarray(onsets, float)[ok]
+        self.v = np.asarray(values, float)[ok]
+        self.attack, self.release = max(attack, 1e-4), max(release, 1e-4)
+        # Output at each onset, by stepping through the segments once.
+        self.y_at = np.empty(len(self.t))
+        y = y0
+        for k in range(len(self.t)):
+            if k:
+                y = self._seg(y, self.v[k - 1], self.t[k] - self.t[k - 1])
+            self.y_at[k] = y
+        self.y0 = y0
+
+    def _seg(self, y0, v, dt):
+        tau = np.where(v > y0, self.attack, self.release)
+        return v + (y0 - v) * np.exp(-dt / tau)
+
+    def __call__(self, times: np.ndarray) -> np.ndarray:
+        times = np.asarray(times, float)
+        k = np.searchsorted(self.t, times, "right") - 1
+        out = np.full(times.shape, self.y0, float)
+        on = k >= 0
+        kk = k[on]
+        out[on] = self._seg(self.y_at[kk], self.v[kk], times[on] - self.t[kk])
+        return out
+
+
+def control_tracks(norm: dict[str, np.ndarray], onsets: np.ndarray, cfg: dict) -> dict[str, ControlTrack]:
+    """Smoothed tracks for every continuous control. `accent` is an event,
+    not a track: the synth triggers it at the token onset."""
+    tracks = {}
+    for name, v in norm.items():
+        if name == "accent":
+            continue
+        a, r = smoothing_for(name, cfg)
+        tracks[name] = ControlTrack(onsets, v, a, r, y0=float(cfg["smoothing"].get("start_value", 0.0)))
+    return tracks

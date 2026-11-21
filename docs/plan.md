@@ -39,12 +39,53 @@ previous position. Prompt tokens get teacher-forced records (phase "prompt").
 - Per-layer update norms span 5 (early) to 218 (last layer) at the median, so
   per-layer normalization is essential.
 - Incremental (KV cache) features match a full teacher-forced forward to 5e-5.
+- Massive activations: dims 13, 35, 2 (and weakly 277) each carry 14-20% of
+  some layers' update energy, against a uniform share of 0.1%; in layers 24-25
+  dim 13 alone is ~50% of the update norm at the median. Capture now finds
+  these at load (any dim above 50x uniform share in its worst layer) and leaves
+  them out of `layer_delta`, `layer_rel` and drift; `layer_delta_full` keeps
+  everything. Without this the late-layer drone would mostly follow dim 13.
+
+## Normalization (phase 3)
+
+`sonify calibrate` runs 22 varied prompts (none of the contrast prompts),
+greedy and seeded-sampled, 64 new tokens each: 2816 generated tokens. It saves
+the raw per-token arrays (`calibration/<model>.npz`), so bands and reach
+settings can change without recalibrating, plus a summary JSON and a PNG.
+
+| Control | Pre-CDF value |
+|---|---|
+| `entropy`, `surprisal`, `drift` | the raw value |
+| `band0..3` | per-layer robust z of the update norm (median/IQR per layer), averaged over the band |
+| `reach`, `reach0..3` | per layer, log1p(reach) minus a robust fit a + b*log1p(position), over the residual IQR; `reach` averages the late half of the layers |
+| `reach_abs` | log1p(raw reach), trend left in: context length, for delay time |
+| `far`, `attn_ent0..3` | share of attention beyond 24 tokens; robust z of attention entropy |
+| `accent` | surprisal's CDF above `accent_threshold` (0.8), rescaled to [0, 1] |
+
+Each pre-signal then goes through its calibration CDF (mid-rank, pinned to 0
+and 1 at the calibration extremes), so 0.5 is typical text. `ControlTrack`
+smooths per-token values on the playback clock with separate attack and
+release, in closed form (matches a 48 kHz one-pole to 1.5e-4).
+
+Findings:
+- Raw reach is close to proportional to position (log-log slopes 0.65-0.92
+  for the head mean). Correlation of log reach with log position is 0.95 raw
+  and -0.02 after detrending.
+- For recall, the furthest-looking head (`attn_reach_max`) in the late half
+  of the layers works best: averaging over heads dilutes the one head that
+  copies. On two held-out recall prompts the reach control is 0.99-1.00 on
+  "Theodora Vance" and 0.90-0.92 on the safe code "7319", then 0.16-0.46 on
+  the tokens after. Early bands go *negative* on the first recalled token.
+- With massive dims excluded, `band3` (layers 21-27) picks out answer tokens:
+  Rome 0.77, Madrid 0.83, Beijing 0.77 vs about 0 on "of", "is", ".".
+- Under greedy decoding the accent rarely fires (chosen token = mode); it
+  fires on sampled runs. Phase 4 renders both.
 
 ## Phases
 
 1. Environment + plan. Done 2026-11-20.
 2. Capture + per-token table + sanity checks. Done 2026-11-21.
-3. Calibration and normalization.
+3. Calibration and normalization. Done 2026-11-21.
 4. Offline render of the contrast prompts, plots, listening notes.
 5. Live mode (sounddevice + OSC).
 6. Stretch, only when asked: SAE feature motifs; weights as wavetables.

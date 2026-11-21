@@ -75,7 +75,7 @@ def sanity_report(trace: dict, file=sys.stdout) -> list[str]:
     h, recs = trace["header"], trace["records"]
     L, V, k = h["n_layers"], h["vocab_size"], h["capture"]["top_k"]
     bad: list[str] = []
-    per_layer = ["layer_delta", "layer_rel", "attn_reach", "attn_reach_max", "attn_far", "attn_entropy", "attn_sink"]
+    per_layer = ["layer_delta", "layer_delta_full", "layer_rel", "attn_reach", "attn_reach_max", "attn_far", "attn_entropy", "attn_sink"]
     for r in recs:
         for key in per_layer:
             if key in r and len(r[key]) != L:
@@ -149,7 +149,47 @@ def cmd_capture(argv: list[str]) -> int:
     return 0
 
 
-COMMANDS = {"capture": cmd_capture}
+def cmd_calibrate(argv: list[str]) -> int:
+    from . import calibrate
+
+    p = argparse.ArgumentParser(prog="sonify calibrate", description="Run the calibration prompts")
+    _common(p)
+    args = p.parse_args(argv)
+    cfg = _cfg(args)
+    if args.max_new_tokens is not None:
+        cfg["calibration"]["max_new_tokens"] = args.max_new_tokens
+    base = calibrate.run(cfg)
+    print(f"calibration -> {base}.npz / .json / .png")
+    return 0
+
+
+def print_controls(trace: dict, norm: dict, file=sys.stdout) -> None:
+    """Per-token control values in [0, 1] (before smoothing)."""
+    names = ["entropy", "accent", "drift", "reach", "reach_abs", "far"] + sorted(k for k in norm if k.startswith("band"))
+    names = [n for n in names if n in norm]
+    print(f"{'i':>3} {'ph':2} {'token':14} " + " ".join(f"{n[:7]:>7}" for n in names), file=file)
+    for j, r in enumerate(trace["records"]):
+        tok = repr(r["text"])[1:-1][:14]
+        print(f"{r['i']:>3} {r['phase'][0]:2} {tok:14} " + " ".join(f"{norm[n][j]:7.2f}" for n in names), file=file)
+
+
+def cmd_features(argv: list[str]) -> int:
+    from .capture import load_trace
+    from .features import Calibration, Normalizer
+
+    p = argparse.ArgumentParser(prog="sonify features", description="Print a trace's normalized controls")
+    p.add_argument("trace")
+    p.add_argument("--mapping", default=None)
+    args = p.parse_args(argv)
+    cfg = config.load(args.mapping)
+    tr = load_trace(args.trace)
+    cal = Calibration.load(tr["header"]["model"])
+    norm = Normalizer(cal, cfg, tr["header"]["n_layers"])(tr["records"], tr["header"])
+    print_controls(tr, norm)
+    return 0
+
+
+COMMANDS = {"capture": cmd_capture, "calibrate": cmd_calibrate, "features": cmd_features}
 
 
 def main(argv: list[str] | None = None) -> int:

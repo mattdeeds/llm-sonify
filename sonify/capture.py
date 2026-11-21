@@ -82,8 +82,36 @@ class Capturer:
             eos.append(self.tok.eos_token_id)
         self.eos_ids = set(eos)
 
+        md = cc.get("massive_dims", "auto")
+        self.massive_dims = self._find_massive_dims(float(cc["massive_share"])) if md == "auto" else [int(d) for d in md]
+        d_model = tc.hidden_size
+        self._keep = torch.ones(d_model, device=self.device)
+        self._keep[self.massive_dims] = 0.0
+
     def _grab_norm(self, module, inputs, output):
         self._norm_io = (inputs[0].detach(), output.detach())
+
+    PROBE_TEXTS = (
+        "The old lighthouse keeper climbed the stairs every evening. She lit the lamp, wrote in her log, and watched the ships.",
+        "import numpy as np\n\ndef moving_average(x, n):\n    return np.convolve(x, np.ones(n) / n, mode='valid')\n",
+        "Q: What is 17 times 23?\nA: 17 times 23 is 391.\nQ: What is the boiling point of water at sea level?\nA:",
+        "Le petit chat dort sur le canapé. Il fait beau aujourd'hui, et les enfants jouent dans le jardin.",
+    )
+
+    @torch.no_grad()
+    def _find_massive_dims(self, share_x_uniform: float) -> list[int]:
+        """Dims whose mean share of a layer's update energy, in their worst
+        layer, exceeds share_x_uniform / d_model. Position 0 is skipped."""
+        shares = []
+        for text in self.PROBE_TEXTS:
+            ids = self.tok(text, return_tensors="pt").input_ids.to(self.device)
+            out = self.model(ids, output_hidden_states=True)
+            resid = torch.stack([h[0] for h in out.hidden_states[:-1]] + [self._norm_io[0][0]]).float()[:, 1:]
+            sq = (resid[1:] - resid[:-1]) ** 2  # [L, T, D]
+            shares.append((sq / sq.sum(-1, keepdim=True)).mean(1))
+        worst = torch.stack(shares).mean(0).amax(0)  # [D]
+        thresh = share_x_uniform / worst.numel()
+        return sorted(int(d) for d in torch.nonzero(worst > thresh).flatten())
 
     # ---------------------------------------------------------------- prompt
     def encode(self, prompt: str) -> torch.Tensor:
@@ -120,10 +148,12 @@ class Capturer:
         assert len(hs) == self.n_layers + 1, (len(hs), self.n_layers)
         resid = torch.stack([h[0] for h in hs[:-1]] + [pre[0]]).float()  # [L+1, Q, D]
         delta = resid[1:] - resid[:-1]
-        f["layer_delta"] = delta.norm(dim=-1)  # [L, Q]
-        f["layer_rel"] = f["layer_delta"] / resid[:-1].norm(dim=-1).clamp_min(1e-6)
-        f["pre"] = pre[0].float()  # [Q, D]
-        f["post"] = post[0].float()
+        keep = self._keep
+        f["layer_delta_full"] = delta.norm(dim=-1)  # [L, Q]
+        f["layer_delta"] = (delta * keep).norm(dim=-1)  # massive dims left out
+        f["layer_rel"] = f["layer_delta"] / (resid[:-1] * keep).norm(dim=-1).clamp_min(1e-6)
+        f["pre"] = pre[0].float() * keep  # [Q, D], for drift
+        f["post"] = post[0].float() * keep
 
         if self.attention:
             att = torch.stack([a[0] for a in out.attentions]).float()  # [L, H, Q, S]
@@ -170,6 +200,7 @@ class Capturer:
                 "p": f["top_p"][qi].tolist(),
             },
             "layer_delta": f["layer_delta"][:, qi].tolist(),
+            "layer_delta_full": f["layer_delta_full"][:, qi].tolist(),
             "layer_rel": f["layer_rel"][:, qi].tolist(),
         }
         for k in ("attn_reach", "attn_reach_max", "attn_far", "attn_entropy", "attn_sink"):
@@ -220,6 +251,7 @@ class Capturer:
             "prompt": prompt,
             "prompt_format": self.cfg["model"]["prompt_format"],
             "prompt_ids": ids[0].tolist(),
+            "massive_dims": self.massive_dims,
             "capture": dict(cc),
             "device": self.device,
             "versions": {"torch": torch.__version__, "transformers": transformers.__version__},
