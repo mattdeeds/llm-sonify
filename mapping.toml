@@ -24,6 +24,13 @@ stop_at_eos = true
 # update energy in some layer exceeds massive_share x uniform. Or list them.
 massive_dims = "auto"
 massive_share = 50
+# Context drift: cosine distance between this position's residual at
+# drift_depth (fraction of the layers) and a running average of earlier
+# positions (decay drift_ema, ~10 tokens). Marks topic/language switches far
+# better than the final-layer distance to the previous token, which jumps on
+# every token (French test: switch z 1.2-1.6 vs -0.2-1.1).
+drift_depth = 0.67
+drift_ema = 0.9
 
 [layers]
 n_bands = 4                 # layers split evenly into this many bands, early -> late
@@ -38,7 +45,7 @@ decodings = ["greedy", "sample"]   # each prompt is run once per decoding
 # mean) for recall: one copying head isn't averaged away by 15 local ones.
 reach_source = "attn_reach_max"
 reach_depth = [0.5, 1.0]        # layers in the overall "reach" control, as a fraction of depth (late half)
-drift_source = "drift"          # "drift" (post-norm, what the LM head reads) or "drift_pre"
+drift_source = "drift_ctx"      # "drift_ctx" (vs recent context, mid layer), "drift" (final layer vs previous token), "drift_pre"
 accent_threshold = 0.8          # surprisal accent fires above this calibration percentile (0-1)
 
 [playback]
@@ -49,6 +56,9 @@ prompt = "sweep"                # "sweep" plays prompt tokens as a fast intro; "
 sweep_s = 2.0
 sweep_gap_s = 0.5
 tail_s = 3.0                    # silence after the last token, for the echo tail
+prompt_gain = 0.5               # the intro sweep is quieter than the answer
+prompt_chord = false            # sweep plays only the actual prompt token, not its top-k
+prompt_accents = false
 
 # Attack/release of each control. An exact signal name wins over its family
 # (band0 -> band). At 4 tokens/s one token lasts 250 ms.
@@ -63,3 +73,96 @@ reach = { attack_ms = 120, release_ms = 900 }
 reach_abs = { attack_ms = 200, release_ms = 1500 }
 far = { attack_ms = 120, release_ms = 900 }
 attn_ent = { attack_ms = 80, release_ms = 500 }
+
+# ===================================================================== sound
+# Everything below is synth.py's. Controls are in [0, 1]; 0.5 is typical text.
+
+[enable]                        # turn single mappings off to hear the others alone
+timbre = true                   # entropy -> timbre purity
+chord = true                    # top-k -> chord
+accent = true                   # surprisal -> pluck
+drones = true                   # layer bands -> drones
+echo = true                     # attention reach -> delay/reverb
+drift = true                    # drift -> stereo jumps + drone beating
+
+[synth]
+sample_rate = 48000
+block = 256                     # token onsets land on block starts (5.3 ms grid)
+seed = 1
+
+[chord]                         # each top-k candidate is a note, amplitude ~ probability
+scale = [0, 3, 5, 7, 10]        # minor pentatonic, semitones
+base_note = 57                  # A3; token ids hash into `octaves` octaves above it
+octaves = 3
+prob_gamma = 0.75               # note level ~ p^gamma, then power-normalized (same loudness, 1 note or 6)
+chosen_boost = 1.6              # the chosen token's note is louder
+gain_db = -15
+attack_ms = 8
+decay_ms = 300
+sustain = 0.45
+release_ms = 150                # notes release at the next token
+max_voices = 48
+pan_spread = 0.3                # candidates fan out by rank around the token's pan
+
+[timbre]                        # entropy control e, shaped to e^curve
+curve = 1.5                     # > 1 keeps typical text fairly clean; only real uncertainty is rough
+fm_clean_index = 0.5            # harmonic FM at e = 0: a soft, warm sine
+fm_noisy_index = 2.2            # inharmonic FM at e = 1: clangorous
+fm_noisy_ratio = 1.4142
+detune_cents = 35               # two detuned copies fade in with e
+detune_gain = 0.7
+partials = [2.76, 4.07]         # inharmonic partials fade in with e
+partial_gains = [0.45, 0.3]
+noise_gain_db = -22             # band-passed noise at e = 1
+noise_curve = 2.0
+noise_hz = 1800
+noise_q = 0.7
+
+[accent]                        # surprisal above the threshold -> a struck, woody pluck
+gain_db = -11
+octave = 1                      # this many octaves above the chosen token's note
+ratios = [1.0, 2.76, 5.40, 8.93]
+amps = [1.0, 0.5, 0.3, 0.15]
+decays_ms = [180, 90, 50, 30]
+click_ms = 4
+click_gain = 0.4
+
+[drones]                        # one per layer band, early layers low
+notes = [33, 40, 45, 52]        # A1 E2 A2 E3; more bands than notes go up an octave
+pans = [-0.35, 0.35, -0.2, 0.2]
+gain_db = -24
+floor = 0.1                     # level at activity 0, as a fraction of full
+curve = 2.0
+harmonics = 12
+bright_min = 1.2                # lowpass cutoff, in harmonics, at activity 0
+bright_max = 9.0                # ... at activity 1
+detune_cents = 3                # spread between the two copies at drift 0
+drift_cents = 28                # extra spread at drift 1: big jumps beat and widen
+
+[drift]
+pan_threshold = 0.6             # below this the chord stays centred; above, it jumps aside
+pan_width = 0.85                # ... this far at drift 1
+pan_curve = 1.0
+
+[echo]                          # attention reach -> ping-pong delay + reverb
+delay_min_ms = 140
+delay_max_ms = 650
+delay_from_abs = 0.5            # delay time = mix of reach_abs (context length) and reach (recall)
+delay_glide_ms = 500
+feedback_min = 0.15
+feedback_max = 0.62
+damping_hz = 3500
+send_max = 0.9                  # delay send at reach 1
+send_curve = 2.5                # > 1: only clear recall gets a strong echo
+reverb_send_min = 0.10
+reverb_send_max = 0.35
+reverb_rt60_s = 2.4
+reverb_damping_hz = 5000
+wet_gain_db = -3
+
+[master]
+gain_db = 3
+end_fade_s = 0.7                # drones and noise fade (time constant) after the last token
+ceiling_dbfs = -1.5             # limiter ceiling; true (inter-sample) peaks reached -0.93 at -1.2
+lookahead_ms = 2.5
+release_ms = 80

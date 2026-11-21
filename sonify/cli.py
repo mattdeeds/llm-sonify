@@ -3,6 +3,10 @@
     sonify "prompt" --out out.wav          capture, then render offline
     sonify "prompt" --live                 generate and play at once
     sonify capture "prompt" [--table]      capture only, write a trace
+    sonify calibrate                       run the calibration prompts
+    sonify features trace.jsonl            print a trace's normalized controls
+    sonify render trace.jsonl [--plot]     render a saved trace
+    sonify examples [names] [--sample]     render the contrast prompts into examples/
 """
 from __future__ import annotations
 
@@ -106,7 +110,7 @@ def sanity_report(trace: dict, file=sys.stdout) -> list[str]:
 
     print(f"\n{len(recs)} records ({sum(r['phase'] == 'gen' for r in recs)} generated), "
           f"{L} layers, {h['n_heads']} heads, vocab {V}, ln V = {math.log(V):.2f} nats", file=file)
-    for key in ("entropy", "surprisal", "p", "drift", "drift_pre"):
+    for key in ("entropy", "surprisal", "p", "drift", "drift_pre", "drift_ctx"):
         rng(key, [r[key] for r in recs])
     for key in per_layer:
         if key in recs[0]:
@@ -189,13 +193,94 @@ def cmd_features(argv: list[str]) -> int:
     return 0
 
 
-COMMANDS = {"capture": cmd_capture, "calibrate": cmd_calibrate, "features": cmd_features}
+def _render_and_save(trace: dict, cfg: dict, out: Path, plot: bool) -> None:
+    from .examples import measure
+    from .synth import render_trace, write_wav
+
+    audio, info = render_trace(trace, cfg)
+    out.parent.mkdir(parents=True, exist_ok=True)
+    write_wav(out, audio, info["sr"])
+    m = measure(trace, audio, info)
+    print(f"{out}: {m['duration_s']:.1f} s, peak {m['peak_dbfs']:.2f} dBFS (true peak {m['true_peak_dbfs']:.2f}), "
+          f"RMS {m['rms_dbfs']:.1f} dBFS, limiter {m['limiter_min_gain_db']:.1f} dB")
+    if plot:
+        from .plot import plot_render
+        png = out.with_suffix(".png")
+        plot_render(trace, audio, info, png)
+        print(f"plot -> {png}")
+
+
+def cmd_render(argv: list[str]) -> int:
+    from .capture import load_trace
+
+    p = argparse.ArgumentParser(prog="sonify render", description="Render a saved trace to WAV")
+    p.add_argument("trace")
+    p.add_argument("--out", default=None, help="WAV path (default: next to the trace)")
+    p.add_argument("--plot", action="store_true", help="also write a PNG next to the WAV")
+    p.add_argument("--mapping", default=None)
+    p.add_argument("--tokens-per-sec", type=float, default=None)
+    args = p.parse_args(argv)
+    cfg = config.load(args.mapping)
+    if args.tokens_per_sec:
+        cfg["playback"]["tokens_per_sec"], cfg["playback"]["bpm"] = args.tokens_per_sec, 0
+    tr = load_trace(args.trace)
+    _render_and_save(tr, cfg, Path(args.out) if args.out else Path(args.trace).with_suffix(".wav"), args.plot)
+    return 0
+
+
+def cmd_examples(argv: list[str]) -> int:
+    from . import examples
+
+    p = argparse.ArgumentParser(prog="sonify examples", description="Render the contrast prompts")
+    p.add_argument("names", nargs="*", help=f"subset of {list(examples.CONTRAST)}")
+    p.add_argument("--out-dir", default=None, help="default examples/ (examples/sampled/ with --sample)")
+    _common(p)
+    args = p.parse_args(argv)
+    cfg = _cfg(args)
+    out = Path(args.out_dir) if args.out_dir else config.PROJECT_DIR / "examples" / ("sampled" if args.sample else "")
+    examples.run(cfg, out, args.names or None)
+    print(f"\n{(out / 'summary.md').read_text()}")
+    return 0
+
+
+def cmd_default(argv: list[str]) -> int:
+    """sonify "prompt" --out out.wav [--live]"""
+    from .capture import Capturer, save_trace
+
+    p = argparse.ArgumentParser(prog="sonify", description="Capture a prompt and render (or play) it")
+    p.add_argument("prompt")
+    p.add_argument("--out", default=None, help="WAV path (default out/<prompt>.wav)")
+    p.add_argument("--plot", action="store_true", help="also write a PNG next to the WAV")
+    p.add_argument("--live", action="store_true", help="play while generating")
+    p.add_argument("--tokens-per-sec", type=float, default=None)
+    _common(p)
+    args = p.parse_args(argv)
+    cfg = _cfg(args)
+    if args.tokens_per_sec:
+        cfg["playback"]["tokens_per_sec"], cfg["playback"]["bpm"] = args.tokens_per_sec, 0
+    if args.live:
+        from . import live
+        return live.main(cfg, args)
+    out = Path(args.out) if args.out else config.PROJECT_DIR / "out" / f"{_slug(args.prompt)}.wav"
+    trace = Capturer(cfg).run(args.prompt)
+    save_trace(trace, out.with_suffix(".jsonl"))
+    print(f"{trace['end']['n_gen']} tokens: {trace['header']['prompt']}\u2502{trace['end']['text']}")
+    _render_and_save(trace, cfg, out, args.plot)
+    return 0
+
+
+COMMANDS = {"capture": cmd_capture, "calibrate": cmd_calibrate, "features": cmd_features,
+            "render": cmd_render, "examples": cmd_examples}
 
 
 def main(argv: list[str] | None = None) -> int:
+    import os
+    os.environ.setdefault("TRANSFORMERS_VERBOSITY", "error")
     argv = sys.argv[1:] if argv is None else argv
     if argv and argv[0] in COMMANDS:
         return COMMANDS[argv[0]](argv[1:])
+    if argv and not argv[0].startswith("-"):
+        return cmd_default(argv)
     print(__doc__)
     return 2
 

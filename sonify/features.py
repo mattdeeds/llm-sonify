@@ -25,7 +25,7 @@ import numpy as np
 from .bands import layer_bands
 from .config import DEFAULT_CALIBRATION, model_slug
 
-SCALARS = ("entropy", "surprisal", "p", "drift", "drift_pre", "pos")
+SCALARS = ("entropy", "surprisal", "p", "drift", "drift_pre", "drift_ctx", "pos")
 PER_LAYER = ("layer_delta", "layer_delta_full", "layer_rel", "attn_reach",
              "attn_reach_max", "attn_far", "attn_entropy", "attn_sink")
 

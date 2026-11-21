@@ -154,6 +154,8 @@ class Capturer:
         f["layer_rel"] = f["layer_delta"] / (resid[:-1] * keep).norm(dim=-1).clamp_min(1e-6)
         f["pre"] = pre[0].float() * keep  # [Q, D], for drift
         f["post"] = post[0].float() * keep
+        li = int(round(float(cc["drift_depth"]) * self.n_layers))
+        f["mid"] = torch.nn.functional.normalize(hs[li][0].float() * keep, dim=-1)  # for drift_ctx
 
         if self.attention:
             att = torch.stack([a[0] for a in out.attentions]).float()  # [L, H, Q, S]
@@ -179,8 +181,20 @@ class Capturer:
         return f
 
     # --------------------------------------------------------------- records
+    def _ctx_step(self, mid: torch.Tensor) -> float:
+        """Cosine distance from a running average of earlier positions'
+        mid-layer residuals (a topic/language change detector), then fold
+        this position into the average."""
+        if self._ema is None:
+            self._ema = mid.clone()
+            return 0.0
+        d = float(1 - torch.nn.functional.cosine_similarity(mid, self._ema, dim=0))
+        a = float(self.cfg["capture"]["drift_ema"])
+        self._ema = a * self._ema + (1 - a) * mid
+        return d
+
     def _record(self, f, qi: int, pos: int, token_id: int, phase: str,
-                prev: tuple[torch.Tensor, torch.Tensor] | None, t: float) -> dict:
+                prev: tuple[torch.Tensor, torch.Tensor] | None, t: float, drift_ctx: float = 0.0) -> dict:
         logp = f["logp"][qi]
         lp = float(logp[token_id])
         rec = {
@@ -212,6 +226,7 @@ class Capturer:
             cos = torch.nn.functional.cosine_similarity
             rec["drift"] = float(1 - cos(f["post"][qi], prev[1], dim=0))
             rec["drift_pre"] = float(1 - cos(f["pre"][qi], prev[0], dim=0))
+        rec["drift_ctx"] = drift_ctx
         return {k: _round(v) if k not in ("t", "id", "pos", "rank") else v for k, v in rec.items()}
 
     def _choose(self, logp: torch.Tensor, gen: torch.Generator) -> int:
@@ -270,18 +285,23 @@ class Capturer:
         out = self.model(ids.to(self.device), **kw)
         f = self._features(out, torch.arange(n))
         header["prefill_s"] = round(time.perf_counter() - t0, 4)
+        # The context average runs over every position from 1 (0 is the sink),
+        # whether or not prompt records are kept.
+        self._ema = None
+        ctx = [0.0] + [self._ctx_step(f["mid"][pos]) for pos in range(1, n)]
         if include_prompt:
             for pos in range(1, n - 1):
                 prev = (f["pre"][pos - 1], f["post"][pos - 1])
                 emit(self._record(f, pos, pos, int(ids[0, pos + 1]), "prompt", prev,
-                                  time.perf_counter() - t0))
+                                  time.perf_counter() - t0, ctx[pos]))
 
         past, qi, pos = out.past_key_values, n - 1, n - 1
         prev = (f["pre"][n - 2], f["post"][n - 2]) if n >= 2 else None
         stop = "max_new_tokens"
+        dctx = ctx[n - 1]
         for step in range(max_new):
             tid = self._choose(f["logp"][qi], gen)
-            emit(self._record(f, qi, pos, tid, "gen", prev, time.perf_counter() - t0))
+            emit(self._record(f, qi, pos, tid, "gen", prev, time.perf_counter() - t0, dctx))
             if cc["stop_at_eos"] and tid in self.eos_ids:
                 stop = "eos"
                 break
@@ -291,6 +311,7 @@ class Capturer:
             out = self.model(torch.tensor([[tid]], device=self.device), past_key_values=past, **kw)
             past, qi, pos = out.past_key_values, 0, pos + 1
             f = self._features(out, torch.tensor([pos]))
+            dctx = self._ctx_step(f["mid"][0])
         n_gen = sum(r["phase"] == "gen" for r in records)
         dt = time.perf_counter() - t0
         end = {"type": "end", "stop_reason": stop, "n_gen": n_gen, "total_s": round(dt, 3),

@@ -81,11 +81,33 @@ Findings:
 - Under greedy decoding the accent rarely fires (chosen token = mode); it
   fires on sampled runs. Phase 4 renders both.
 
+## Sound (phase 4)
+
+One block-based Engine (synth.py) serves offline and live. Mapping and
+listening notes are in the README; every parameter is in mapping.toml.
+
+Findings:
+- The spec's drift (final layer vs previous token) jumps on nearly every
+  token, so it can't mark a switch. Added `drift_ctx`: the mid-layer (2/3
+  depth) residual against a running average (decay 0.9) of earlier positions.
+  At the five switches in the French example (into French, two "Answer:",
+  into code) its z-score is 1.2-1.6, against -0.2-1.1 for the spec's
+  version. In a loop it drops to ~0.01. It is the default drift source.
+- "All work and no play makes Jack a dull boy" x2 doesn't loop on Qwen3-0.6B
+  (it explains the phrase). Row-row-row with "Merrily," x4 does: it gets
+  stuck on ", merrily" instead of "life is but a dream".
+- Sampling (T=0.8) makes even the France prompt wander, and its entropy
+  control matches the made-up prompt's (0.68 vs 0.67). Greedy is the
+  default; the sampled set is for hearing accents.
+- A -1.2 dBFS sample-peak ceiling let a true peak reach -0.93 dBFS; the
+  ceiling is now -1.5 (worst true peak -1.16 over 12 renders).
+- Offline renders run at ~7x real time on the M3 Pro.
+
 ## Phases
 
 1. Environment + plan. Done 2026-11-20.
 2. Capture + per-token table + sanity checks. Done 2026-11-21.
 3. Calibration and normalization. Done 2026-11-21.
-4. Offline render of the contrast prompts, plots, listening notes.
+4. Offline render of the contrast prompts, plots, listening notes. Done 2026-11-21.
 5. Live mode (sounddevice + OSC).
 6. Stretch, only when asked: SAE feature motifs; weights as wavetables.

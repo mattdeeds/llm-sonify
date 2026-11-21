@@ -37,8 +37,8 @@
   "The expedition left the harbour at dawn. Captain Okafor had planned the route for months, studying old charts and the logbooks of earlier voyages. The crew numbered twelve: two navigators, a cook, a doctor, and eight sailors who had crossed these waters before. On the third day the wind dropped and the sea turned flat and grey. The doctor, a quiet man named Lindqvist, began to keep a diary. His first entry read:",
   "Release notes, version 4.2\n\n- Fixed a crash when opening files larger than 2 GB.\n- The search panel now remembers the last query.\n- Improved startup time on older machines by loading plugins lazily.\n- Dark mode now applies to the settings window.\n- Removed the deprecated export-to-XML option; use JSON export instead.\n\nKnown issues:\n-"
  ],
- "created": "2026-11-21T17:12:34",
- "seconds": 122.2,
+ "created": "2026-11-21T17:58:31",
+ "seconds": 122.5,
  "summary": {
   "scalars": {
    "entropy": {
@@ -75,6 +75,13 @@
     "50": 0.4275,
     "75": 0.5207,
     "95": 0.6792
+   },
+   "drift_ctx": {
+    "5": 0.2752,
+    "25": 0.3736,
+    "50": 0.4372,
+    "75": 0.4977,
+    "95": 0.5956
    },
    "pos": {
     "5": 14.0,
