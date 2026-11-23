@@ -60,9 +60,10 @@ attack and release.
 ## Ambient style (in progress)
 
 `--style ambient` plays the same signals as music instead of as a readout:
-a voice-led melody over a pad in D dorian, at 2 tokens/s, with chords that
-move when the text moves, a tempo-synced echo and a long reverb. Every
-setting is in [`ambient.toml`](ambient.toml), loaded on top of mapping.toml.
+a voice-led melody over a pad in D dorian, at 2 tokens/s with rests at
+punctuation, chords that move when the text moves and come home at each full
+stop, a tempo-synced echo and a long reverb. Every setting is in
+[`ambient.toml`](ambient.toml), loaded on top of mapping.toml.
 
 ```sh
 uv run sonify examples --style ambient       # the contrast set -> examples/ambient/ (from the saved traces)
@@ -71,16 +72,20 @@ uv run sonify "The capital of France is" --style ambient --out out/france_ambien
 
 | Signal | Ambient so far |
 |---|---|
-| Chosen token | The melody note. A token always gets the same scale degree; the octave nearest the last note keeps the line close. |
+| Chosen token | The melody note. A token always gets the same scale degree; the octave nearest the last note keeps the line close. Content words are held notes; function words ("the", "of", "is"), the rest of a split word and symbols are short, quiet notes that leave the held note ringing; spaces play nothing. |
+| Punctuation | `. ! ?` is a cadence: the melody lands on the tonic, the chord goes home, and a rest follows (two token lengths). `, ; :` and newlines are breaths (one token length; a blank line two). |
 | Entropy | Sure tokens land on the chord's tones, struck, bright and dry. Unsure tokens keep their own degree, often off the chord, and swell in softly and dissolve into the reverb. |
 | Top-6 candidates | A halo: the other candidates as quiet, high chord tones, louder the more evenly the model is split. Silent when one word is obvious. |
 | Surprisal | A soft chime an octave above the note. |
 | Layer activity | The pad's four voices (bass root, fifth, third, 9th): level and brightness. |
-| Attention reach | Echo send and feedback (a dotted-eighth ping-pong) and reverb. |
-| Drift | When the chord changes (Dm, G, F, C): drift builds up and the chord moves on, every 8 s or so. A loop holds one chord. A switch (into French, into code) changes key. The plot labels each chord. |
+| Attention reach | Echo send and feedback (a dotted-eighth ping-pong) and reverb. Above 0.8 (the tokens live mode underlines), a quote: the note that sounded where the model looked back to, softly, an octave up, on the off-beat and on the other side. |
+| Drift | When the chord changes (Dm, G, F, C): drift builds up and the chord moves on, every 8 s or so; a full stop brings it home, and the next change picks up where it left off. A loop holds one chord. A switch (into French, into code) changes key. The plot labels each chord. |
 
-Still to come: punctuation as phrasing (cadences, rests), recall replaying
-earlier notes, and live mode (docs/plan.md, "Ambient style").
+The notes panel of each plot marks held word notes (dots on the melody line),
+quotes (green circles), cadences (dotted green lines) and key changes (solid).
+
+Still to come: live mode with this style and OSC for the melody and harmony
+(docs/plan.md, "Ambient style").
 
 ## Listening guide: the contrast set
 

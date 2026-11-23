@@ -77,7 +77,15 @@ def plot_render(trace: dict, audio: np.ndarray, info: dict, path, title: str | N
     mel = [(on[i], pl["melody"]) for i, pl in info.get("played", []) if pl.get("melody") is not None]
     if mel:
         a.plot(*np.array(mel).T, color="C3", lw=0.9, alpha=0.8, label="melody")
-        a.legend(loc="upper right", fontsize=8)
+        # ambient: held word notes as dots on the line (light notes are the bare corners)
+        words = [(on[i], pl["melody"]) for i, pl in info.get("played", [])
+                 if pl.get("melody") is not None and pl.get("weight") == "word"]
+        if words and any("weight" in pl for _, pl in info.get("played", [])):
+            a.plot(*np.array(words).T, "o", color="C3", ms=3.5, label="word notes")
+        rec = [(on[i], pl["recall"][0]) for i, pl in info.get("played", []) if pl.get("recall")]
+        if rec:
+            a.plot(*np.array(rec).T, "o", mfc="none", mec="C2", ms=6, mew=1.2, label="recall (quote)")
+        a.legend(loc="upper right", fontsize=8, ncol=3)
     accs = [(on[i], pl["accent"][0]) for i, pl in info.get("played", []) if pl.get("accent")]
     if accs:
         a.plot(*np.array(accs).T, "k^", ms=5)
@@ -89,8 +97,8 @@ def plot_render(trace: dict, audio: np.ndarray, info: dict, path, title: str | N
         starts += [(on[i], pl["chord"], pl["change"]) for i, pl in played if pl.get("change")]
         for x, name, kind in starts:
             if kind:
-                a.axvline(x, color="k" if kind == "key" else "0.6", lw=1.2 if kind == "key" else 0.8,
-                          ls="-" if kind == "key" else "--")
+                a.axvline(x, color={"key": "k", "cadence": "C2"}.get(kind, "0.6"), lw=1.2 if kind == "key" else 0.8,
+                          ls={"key": "-", "cadence": ":"}.get(kind, "--"))
             a.text(x, top, " " + name, fontsize=8, va="bottom", fontweight="bold" if kind == "key" else "normal")
         a.set_ylim(top=top + 6)
     a.set_ylabel("notes (MIDI)")

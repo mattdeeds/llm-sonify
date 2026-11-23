@@ -2,7 +2,7 @@
 vocabulary. Same interface as synth.Engine (token / release / resume /
 process), so the Player, live mode, OSC, render and plots work unchanged.
 
-Phases 1-2 of docs/plan.md, "Ambient style":
+Phases 1-3 of docs/plan.md, "Ambient style":
 
 - harmony: a key (tonic + 7-note mode) and a chord from a progression of
            scale-degree roots. Drift sets the harmonic rhythm: each generated
@@ -24,6 +24,12 @@ Phases 1-2 of docs/plan.md, "Ambient style":
            holds) and crossfades; a band's activity sets level and brightness.
 - echo:    ping-pong delay at a fixed time synced to the token clock (no
            pitch glide); reach sets send and feedback. A long FDN reverb.
+- phrase:  (sonify/phrasing.py) content words are held notes; function words,
+           the rest of a split word and symbols are short quiet notes over
+           them; spaces play nothing. A full stop lands on the tonic and the
+           chord goes home; the clock rests after punctuation (features).
+- recall:  strong reach quotes the note of the token the model looked back
+           to (capture's attn_peak), an octave up, on the off-beat.
 """
 from __future__ import annotations
 
@@ -31,6 +37,7 @@ import math
 
 import numpy as np
 
+from .phrasing import pause, weight
 from .synth import TWO_PI, FDNReverb, Limiter, PingPong, _mix32, _pan_gains, db, midi_hz
 
 MODES = {
@@ -86,12 +93,14 @@ class Harmony:
         self.prog = [int(x) for x in h["progression"]]
         self.min_hold = float(h["min_hold_s"]) * sr
         self.min_key_hold = float(h["min_key_hold_s"]) * sr
+        self.min_cadence = float(h["cadence_min_s"]) * sr
         self.reset(-math.inf)
 
     def reset(self, now: float) -> None:
         """Home key, first chord."""
         self.key = Key(self.home, self.mode)
         self.step, self.acc = 0, 0.0
+        self.after = None  # where the progression picks up after a cadence
         self.since = self.key_since = now
         self.key_turn = 0
 
@@ -111,8 +120,9 @@ class Harmony:
         third, fifth = (t - r) % 12, (f - r) % 12
         return NAMES[r] + ("dim" if fifth == 6 else "m" if third == 3 else "")
 
-    def update(self, drift: float, now: float) -> str | None:
-        """One generated token's drift. Returns "key", "chord" or None."""
+    def update(self, drift: float, now: float, move: bool = True) -> str | None:
+        """One generated token's drift. Returns "key", "chord" or None.
+        move=False (a full stop, which cadences instead): accumulate only."""
         h = self.h
         if drift >= float(h["key_drift"]) and now - self.key_since >= self.min_key_hold:
             steps = h["key_steps"]
@@ -123,16 +133,32 @@ class Harmony:
                 t += 12
             self.key = Key(t, self.mode)
             self.key_turn += 1
-            self.step, self.acc = 0, 0.0
+            self.step, self.acc, self.after = 0, 0.0, None
             self.since = self.key_since = now
             return "key"
         self.acc += max(0.0, drift - float(h["drift_floor"]))
-        if self.acc >= float(h["change_at"]) and now - self.since >= self.min_hold:
-            self.step += 1
+        if move and self.acc >= float(h["change_at"]) and now - self.since >= self.min_hold:
+            was = self.root
+            self.step = self.step + 1 if self.after is None else self.after
+            self.after = None
+            while self.root == was and len(set(self.prog)) > 1:
+                self.step += 1
             self.acc = 0.0
             self.since = now
             return "chord"
         return None
+
+    def cadence(self, now: float) -> str | None:
+        """A full stop: back to the first chord (the tonic), unless the chord
+        has only just changed (then it holds into the next sentence). The
+        next drift change picks the progression up where it left off; drift
+        keeps accumulating across sentences. Returns "cadence" if it moved."""
+        if self.root == self.prog[0] or now - self.since < self.min_cadence:
+            return None
+        self.after = self.step + 1
+        self.step = 0
+        self.since = now
+        return "cadence"
 
     def snap(self, degree: int, h: int) -> int:
         """The chord tone nearest `degree` (in scale steps, around the octave);
@@ -151,7 +177,9 @@ class Harmony:
 class Mallets:
     """A pool of FM electric-piano notes: carrier and modulator at the same
     frequency (harmonic), the index decaying from a bright attack, plus a
-    short 4th-harmonic tine. Notes ring and decay, or fade on release()."""
+    short 4th-harmonic tine. Notes ring and decay, or fade on release(), or
+    after their own hold time. Each note has a group, so a short note can
+    release the short notes before it without cutting off a held one."""
 
     def __init__(self, m: dict, sr: int):
         self.sr, self.m = sr, m
@@ -161,6 +189,8 @@ class Mallets:
         self.rel = np.full(V, -1.0)  # age at release, -1 = ringing
         self.att = np.ones(V)
         self.index = np.zeros(V)
+        self.reltau_v = np.ones(V)
+        self.group = np.zeros(V, int)
         self.on = np.zeros(V, bool)
         self.phase = np.zeros(V)
         self.decay = float(m["decay_s"]) * sr
@@ -169,27 +199,34 @@ class Mallets:
         self.reltau = float(m["release_ms"]) * sr / 1000
         self.end_age = self.decay * math.log(10 ** (70 / 20))  # -70 dB
 
-    def add(self, f: float, a: float, pan: float, attack_s: float, index: float) -> None:
+    def add(self, f: float, a: float, pan: float, attack_s: float, index: float, hold_s: float | None = None,
+            release_s: float | None = None, delay_s: float = 0.0, group: int = 0) -> None:
+        """A note. hold_s: it releases on its own this long after it starts.
+        delay_s: it starts this long after now."""
         free = np.flatnonzero(~self.on)
         i = free[0] if len(free) else int(np.argmax(self.age))  # steal the oldest
         self.freq[i], self.amp[i], self.pan[i] = f, a, pan
-        self.age[i], self.att[i], self.index[i], self.phase[i] = 0.0, max(attack_s * self.sr, 1.0), index, 0.0
-        self.rel[i], self.on[i] = -1.0, True
+        self.age[i], self.att[i], self.index[i], self.phase[i] = -delay_s * self.sr, max(attack_s * self.sr, 1.0), index, 0.0
+        self.rel[i] = -1.0 if hold_s is None else hold_s * self.sr
+        self.reltau_v[i] = self.reltau if release_s is None else max(release_s * self.sr, 1.0)
+        self.group[i], self.on[i] = group, True
 
-    def release(self) -> None:
-        """Legato: the ringing notes fade over release_ms."""
-        held = self.on & (self.rel < 0)
-        self.rel[held] = self.age[held]
+    def release(self, groups: tuple[int, ...] | None = None) -> None:
+        """Legato: the ringing notes (of these groups) fade over their release time."""
+        sel = self.on if groups is None else self.on & np.isin(self.group, groups)
+        cut = sel & ((self.rel < 0) | (self.rel > self.age))
+        self.rel[cut] = np.maximum(self.age[cut], 0.0)
 
     def process(self, n: int) -> np.ndarray:
         out = np.zeros((2, n))
         idx = np.flatnonzero(self.on)
         if not len(idx):
             return out
-        age = self.age[idx, None] + np.arange(n)[None, :]
-        env = (1.0 - np.exp(-age / self.att[idx, None])) * np.exp(-age / self.decay)
+        age0 = self.age[idx, None] + np.arange(n)[None, :]
+        age = np.maximum(age0, 0.0)  # a delayed note is silent until it starts
+        env = (age0 >= 0) * (1.0 - np.exp(-age / self.att[idx, None])) * np.exp(-age / self.decay)
         rel = self.rel[idx, None]
-        env = env * np.where(rel >= 0, np.exp(-np.maximum(age - rel, 0.0) / self.reltau), 1.0)
+        env = env * np.where(rel >= 0, np.exp(-np.maximum(age - rel, 0.0) / self.reltau_v[idx, None]), 1.0)
         I = self.index[idx, None] * (0.25 + 0.75 * np.exp(-age / self.idx_tau))
         ph = self.phase[idx, None] + np.cumsum(np.broadcast_to(self.freq[idx, None] / self.sr, (len(idx), n)), axis=1)
         self.phase[idx] = ph[:, -1] % 1.0
@@ -201,7 +238,7 @@ class Mallets:
         gl, gr = _pan_gains(self.pan[idx])
         out[0], out[1] = gl @ y, gr @ y
         self.age[idx] += n
-        done = (self.age[idx] > self.end_age) | ((self.rel[idx] >= 0) & (self.age[idx] - self.rel[idx] > 8.0 * self.reltau))
+        done = (self.age[idx] > self.end_age) | ((self.rel[idx] >= 0) & (self.age[idx] - self.rel[idx] > 8.0 * self.reltau_v[idx]))
         self.on[idx[done]] = False
         return out
 
@@ -237,8 +274,13 @@ class Pad:
             return
         self.note[b] = note
         self.tgt[b] = 0.0
+        f = float(midi_hz(note))
+        back = np.flatnonzero((self.g[b] > 0) & (self.f[b] == f))
+        if len(back):  # back to a note that is still fading out (a quick cadence): fade it back in
+            self.tgt[b, back[0]] = 1.0
+            return
         s = int(np.argmin(self.g[b]))  # the quietest slot (silent unless crossfades pile up)
-        self.f[b, s] = float(midi_hz(note))
+        self.f[b, s] = f
         self.phase[b, s] = 0.0
         self.g[b, s], self.tgt[b, s] = 0.0, 1.0
 
@@ -271,7 +313,7 @@ class Pad:
 
 # ------------------------------------------------------------------ engine
 class AmbientEngine:
-    meter_names = ("melody", "halo", "chime", "pad", "echo", "reverb", "out_rms", "out_peak")
+    meter_names = ("melody", "halo", "recall", "chime", "pad", "echo", "reverb", "out_rms", "out_peak")
 
     def __init__(self, cfg: dict, n_bands: int, sr: int | None = None, block: int | None = None, meter: bool = False):
         from .features import playback_rate
@@ -296,6 +338,10 @@ class AmbientEngine:
 
         hl = A["halo"]
         self.halo = Mallets({**hl, "tine_gain": 0.0, "tine_decay_ms": 1.0}, self.sr)
+        self.recall = Mallets(A["recall"], self.sr)
+        self.history: dict[int, tuple[int, int, float]] = {}  # token position -> (degree, note, pan)
+        self.prev_text: str | None = None
+        self.rate = playback_rate(cfg)
 
         p = A["pad"]
         roles, ranges = list(p["roles"]), [list(r) for r in p["ranges"]]
@@ -367,58 +413,119 @@ class AmbientEngine:
     def _blur(self, e: float) -> float:
         return float(np.clip(e, 0.0, 1.0)) ** float(self.A["blur"]["curve"])
 
+    def _pick(self, rec: dict, e: float, h: int, p: str | None) -> tuple[int, int]:
+        """(scale degree, MIDI note) for a token: its hash degree, snapped to
+        the chord if the model is sure, the tonic if it ends a sentence; the
+        octave nearest the last note."""
+        if p == "stop" and self.en.get("phrase", True):
+            deg = 0
+        else:
+            deg = token_degree(rec["id"])
+            if e < float(self.A["harmony"]["snap_below"]):
+                deg = self.harm.snap(deg, h >> 8)
+        m = self.A["melody"]
+        note = voice_lead(self.harm.key.pitch_class(deg), self.prev, self.lo, self.hi, self.center,
+                          float(m["center_pull"]))
+        return deg, note
+
     def token(self, rec: dict, ctrl: dict, is_prompt: bool = False, gain: float = 1.0) -> dict:
         """A token onset. Returns what it played, as synth.Engine does
-        ({"notes", "accent", "melody"}), plus "chord" (its name), "chord_pcs"
-        and "change" ("chord", "key" or None)."""
-        played = {"notes": [], "accent": None, "melody": None, "change": None}
-        if is_prompt:  # the sweep through a long prompt would be a cluster: thin it out
-            if self.samples - self.last_prompt_note < self.prompt_gap:
-                played.update(chord=self.harm.name(), chord_pcs=self.harm.chord_pcs())
-                return played
-            self.last_prompt_note = self.samples
-        elif self.en["drift"]:
-            played["change"] = self.harm.update(float(ctrl.get("drift", 0.0)), self.samples)
-            if played["change"]:
-                self._revoice()
-        played.update(chord=self.harm.name(), chord_pcs=self.harm.chord_pcs())
-
+        ({"notes", "accent", "melody"}), plus "chord" (its name), "chord_pcs",
+        "change" ("chord", "key", "cadence" or None), "weight" and "pause"
+        (sonify/phrasing.py) and "recall" ((note, level, position) or None)."""
+        played = {"notes": [], "accent": None, "melody": None, "change": None, "recall": None}
         m = self.A["melody"]
         h = _mix32(int(rec["id"]) ^ 0x68E31DA4)
         e = float(ctrl.get("entropy", 0.0))
-        deg = token_degree(rec["id"])
-        if e < float(self.A["harmony"]["snap_below"]):
-            deg = self.harm.snap(deg, h >> 8)
-        note = voice_lead(self.harm.key.pitch_class(deg), self.prev, self.lo, self.hi, self.center,
-                          float(m["center_pull"]))
-        self.prev = note
-        if m["legato"]:
-            self.mel.release()
-        b = self._blur(e) if self.en["timbre"] else 0.0
-        attack = (float(m["attack_ms"]) + (float(m["blur_attack_ms"]) - float(m["attack_ms"])) * b) / 1000
-        index = float(m["index"]) + (float(m["blur_index"]) - float(m["index"])) * b
-        jitter = float(m["velocity_jitter_db"]) * ((h & 0xFFFF) / 65535.0 * 2.0 - 1.0)
-        level = db(float(m["gain_db"]) + jitter) * gain
         pan = float(m["pan_spread"]) * (((h >> 16) & 0xFFFF) / 65535.0 * 2.0 - 1.0)
-        self.mel.add(float(midi_hz(note)), level, pan, attack, index)
-        played["notes"].append((float(note), float(level), float(pan)))
-        played["melody"] = float(note)
+        pos = int(rec.get("pos", -2)) + 1  # this token's position in the sequence
+        phrase = self.en.get("phrase", True)
+        text = rec.get("text", "")
+
+        if is_prompt:  # the sweep through a long prompt would be a cluster: thin it out
+            p, w = None, "word"
+            if self.samples - self.last_prompt_note < self.prompt_gap:
+                self.history[pos] = (*self._pick(rec, e, h, None), pan)  # for recall, unplayed
+                played.update(chord=self.harm.name(), chord_pcs=self.harm.chord_pcs(), weight="none", pause=None)
+                return played
+            self.last_prompt_note = self.samples
+        else:
+            p = pause(text) if phrase else None
+            w = weight(text, self.prev_text, p) if phrase else "word"
+            self.prev_text = text
+            if self.en["drift"]:
+                played["change"] = self.harm.update(float(ctrl.get("drift", 0.0)), self.samples, move=p != "stop")
+            if p == "stop":
+                played["change"] = self.harm.cadence(self.samples) or played["change"]
+            if played["change"]:
+                self._revoice()
+        played.update(chord=self.harm.name(), chord_pcs=self.harm.chord_pcs(), weight=w, pause=p)
+
+        note = None
+        if w != "none":
+            deg, note = self._pick(rec, e, h, p)
+            self.prev = note
+            self.history[pos] = (deg, note, pan)
+            b = self._blur(e) if self.en["timbre"] else 0.0
+            attack = (float(m["attack_ms"]) + (float(m["blur_attack_ms"]) - float(m["attack_ms"])) * b) / 1000
+            index = float(m["index"]) + (float(m["blur_index"]) - float(m["index"])) * b
+            jitter = float(m["velocity_jitter_db"]) * ((h & 0xFFFF) / 65535.0 * 2.0 - 1.0)
+            level = db(float(m["gain_db"]) + jitter) * gain
+            if w == "light":  # short and quiet; the held word note rings on under it
+                ph = self.A["phrase"]
+                level *= db(ph["light_gain_db"])
+                if m["legato"]:
+                    self.mel.release((1,))
+                self.mel.add(float(midi_hz(note)), level, pan, attack, index, hold_s=float(ph["light_hold_ms"]) / 1000,
+                             release_s=float(ph["light_release_ms"]) / 1000, group=1)
+            else:
+                if m["legato"]:
+                    self.mel.release()
+                self.mel.add(float(midi_hz(note)), level, pan, attack, index)
+            played["notes"].append((float(note), float(level), float(pan)))
+            played["melody"] = float(note)
 
         if not is_prompt:
             self.halo.release()
             if self.en["chord"]:
                 self._halo(rec, played)
+            if self.en.get("recall", True) and self.en["echo"]:
+                self._recall(rec, ctrl, played, gain)
 
         acc = float(ctrl.get("accent", 0.0))
         pb = self.cfg["playback"]
         if self.en["accent"] and acc > 0 and (not is_prompt or pb["prompt_accents"]):
             c = self.A["chime"]
-            cnote = float(note) + 12.0 * float(c["octave"])
+            cnote = float(self.prev if note is None else note) + 12.0 * float(c["octave"])
             wave = self._chime_wave(cnote) * (db(c["gain_db"]) * acc * gain)
             gl, gr = _pan_gains(-pan)
             self.oneshots.append([0, np.stack([gl * wave, gr * wave])])
             played["accent"] = (cnote, acc * gain)
         return played
+
+    def _recall(self, rec: dict, ctrl: dict, played: dict, gain: float) -> None:
+        """Strong reach: replay, softly and an octave up, the note that sounded
+        where the model looked back to (its scale degree, in today's key),
+        on the off-beat and on the other side."""
+        rc = self.A["recall"]
+        r, thr = float(ctrl.get("reach", 0.0)), float(rc["threshold"])
+        peaks, reach = rec.get("attn_peak"), rec.get("attn_reach_max")
+        if r <= thr or not peaks or not reach:
+            return
+        L = len(peaks)
+        lo, hi = self.cfg["features"]["reach_depth"]
+        layers = range(int(round(lo * L)), int(round(hi * L)))
+        k = int(peaks[max(layers, key=lambda l: reach[l])])
+        if int(rec["pos"]) - k < int(rc["min_back"]) or k not in self.history:
+            return
+        deg, src_note, src_pan = self.history[k]
+        a, b = (int(x) for x in rc["range"])
+        note = voice_lead(self.harm.key.pitch_class(deg), src_note + 12 * int(rc["octave"]), a, b, 0.5 * (a + b), 0.0)
+        level = db(rc["gain_db"]) * ((r - thr) / (1.0 - thr)) ** float(rc["curve"]) * gain
+        self.recall.release()
+        self.recall.add(float(midi_hz(note)), level, -src_pan, float(rc["attack_ms"]) / 1000, float(rc["index"]),
+                        delay_s=float(rc["offset_tokens"]) / self.rate)
+        played["recall"] = (float(note), float(level), k)
 
     def _halo(self, rec: dict, played: dict) -> None:
         """The other top-k candidates as high chord tones, louder the more
@@ -449,10 +556,13 @@ class AmbientEngine:
         self.ending = self.ending or final
 
     def resume(self) -> None:
-        """Live mode, a new prompt: back to the home key and first chord."""
+        """Live mode, a new prompt: back to the home key and first chord; a
+        new context, so nothing to recall."""
         self.ending = False
         self.harm.reset(self.samples)
         self._revoice()
+        self.history.clear()
+        self.prev_text = None
 
     def _chime_wave(self, note: float) -> np.ndarray:
         if note in self.chime_cache:
@@ -492,6 +602,7 @@ class AmbientEngine:
 
         melody = self.mel.process(n)
         halo = self.halo.process(n)
+        recall = self.recall.process(n)
         chime = self._oneshots(n)
 
         if self.en["drones"]:
@@ -515,10 +626,10 @@ class AmbientEngine:
             r = np.linspace(r0, r1, n, endpoint=False)
             send = float(e["send_min"]) + (float(e["send_max"]) - float(e["send_min"])) * r ** float(e["send_curve"])
             fbk = lambda x: e["feedback_min"] + (e["feedback_max"] - e["feedback_min"]) * x
-            src = melody + chime + float(e["halo_send"]) * halo
+            src = melody + chime + float(e["halo_send"]) * halo + float(e["recall_send"]) * recall
             echo = self.delay.process(src * send, self.delay_s, fbk(r0), fbk(r1))
             rsend = float(e["reverb_send"]) + float(bl["reverb_send"]) * b
-            verb = self.reverb.process(src * rsend + float(e["halo_to_reverb"]) * halo
+            verb = self.reverb.process(src * rsend + float(e["halo_to_reverb"]) * (halo + recall)
                                        + float(e["echo_to_reverb"]) * echo + float(e["pad_to_reverb"]) * pad)
             wet = db(e["wet_gain_db"]) * (echo + verb)
         else:
@@ -531,11 +642,11 @@ class AmbientEngine:
                 f1 = 1.0
             pad = pad * np.linspace(self.fade, f1, n, endpoint=False)
             self.fade = f1
-        mix = (dry + halo + chime + pad + wet) * db(self.cfg["master"]["gain_db"])
+        mix = (dry + halo + recall + chime + pad + wet) * db(self.cfg["master"]["gain_db"])
         out = self.limiter.process(mix)
         self.samples += n
         if self.meter:
             rms = lambda x: float(np.sqrt(np.mean(x ** 2)))
-            self.meters.append((rms(dry), rms(halo), rms(chime), rms(pad), rms(echo), rms(verb),
+            self.meters.append((rms(dry), rms(halo), rms(recall), rms(chime), rms(pad), rms(echo), rms(verb),
                                 rms(out), float(np.abs(out).max())))
         return out.T

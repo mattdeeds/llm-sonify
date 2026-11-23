@@ -183,7 +183,8 @@ def token_onsets(records: list[dict], cfg: dict, mode: str = "clock") -> np.ndar
     """Onset time in seconds of each record on the playback timeline.
 
     clock: prompt tokens share a `sweep_s` intro (or are skipped: onset NaN),
-    generated tokens follow at the playback rate. real: the capture
+    generated tokens follow at the playback rate, with a rest after
+    punctuation if [playback] asks for one. real: the capture
     timestamps. played: the times live mode played them at (`t_play`).
     """
     pc = cfg["playback"]
@@ -201,8 +202,13 @@ def token_onsets(records: list[dict], cfg: dict, mode: str = "clock") -> np.ndar
         start = float(pc["sweep_s"]) + float(pc["sweep_gap_s"])
     elif pc["prompt"] != "skip":
         raise ValueError(f"[playback].prompt must be sweep or skip, not {pc['prompt']!r}")
-    n_gen = len(records) - n_prompt
-    t[n_prompt:] = start + np.arange(n_gen) / playback_rate(cfg)
+    # Each generated token lasts one token length, plus a rest after
+    # punctuation ([playback].rest_*, in token lengths; 0 in the readout).
+    from .phrasing import rest_tokens
+
+    gen = records[n_prompt:]
+    steps = np.concatenate([[0.0], np.cumsum([1.0 + rest_tokens(r["text"], pc) for r in gen[:-1]])])
+    t[n_prompt:] = start + steps[:len(gen)] / playback_rate(cfg)
     return t
 
 

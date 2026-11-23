@@ -14,6 +14,13 @@ sweep_s = 3.0                   # the prompt plays as a slow arpeggio (thinned, 
 sweep_gap_s = 1.0
 tail_s = 8.0                    # the reverb is long
 prompt_gain = 0.35
+rest_stop = 2                   # rests, in token lengths: after . ! ? (a cadence) ...
+rest_paragraph = 2              # ... after a blank line ...
+rest_breath = 1                 # ... after , ; : or a newline (sonify/phrasing.py)
+
+[enable]                        # as in mapping.toml, plus:
+phrase = true                   # punctuation -> cadences; function words -> light notes
+recall = true                   # strong reach -> replay the note from where the model looked
 
 [smoothing]                     # slower than the readout: the pad swells and settles
 entropy = { attack_ms = 150, release_ms = 700 }
@@ -38,6 +45,7 @@ key_drift = 0.985               # a token this far above its context is a switch
 key_steps = [7, -7]             # semitones per key change, in turn: home -> a fifth up -> home
 min_key_hold_s = 8.0
 snap_below = 0.5                # melody: tokens with entropy below this snap to the chord's tones
+cadence_min_s = 2.0             # a full stop goes back to the first chord if the chord has lasted this long
 
 [ambient.melody]                # the chosen token, voice-led
 range = [62, 81]                # D4 .. A5, above the pad; the octave nearest the previous note in here
@@ -57,6 +65,11 @@ bright_decay_s = 0.35           # the index falls to a quarter: bright strike, m
 tine_gain = 0.18                # 4th harmonic "tine" at the strike
 tine_decay_ms = 70
 prompt_min_gap_ms = 220         # prompt sweep: at most one note per 220 ms
+
+[ambient.phrase]                # token roles (sonify/phrasing.py)
+light_gain_db = -7              # function words, the rest of a split word, symbols: quieter ...
+light_hold_ms = 160             # ... and short: released after this ...
+light_release_ms = 220          # ... over this. The word note before rings on under them.
 
 [ambient.blur]                  # entropy -> how far a note dissolves into the reverb
 curve = 1.5                     # entropy^curve; typical text (0.5) -> 0.35
@@ -84,6 +97,24 @@ release_ms = 500                # the next token's halo takes over
 max_voices = 24
 pan_spread = 0.7
 
+[ambient.recall]                # reach -> a quote of the token the model looked back to
+threshold = 0.8                 # reach above this (live mode underlines these tokens) ...
+curve = 1.0                     # ... level ~ ((reach - threshold) / (1 - threshold))^curve
+min_back = 8                    # tokens: anything nearer is not recall
+octave = 1                      # the quoted note's scale degree, in the current key, an octave up
+range = [69, 93]
+offset_tokens = 0.5             # on the off-beat
+gain_db = -17
+attack_ms = 20
+index = 0.6
+decay_s = 1.4
+bright_decay_s = 0.4
+tine_gain = 0.1
+tine_decay_ms = 60
+release_ms = 600                # the next quote takes over
+max_voices = 8
+pan_spread = 0.0                # (unused: a quote sounds opposite where its note sounded)
+
 [ambient.pad]                   # one voice per layer band, each a tone of the current chord
 roles = [0, 4, 2, 8]            # scale steps above the chord root: bass root, fifth, third, 9th
 ranges = [[36, 50], [43, 57], [50, 62], [60, 72]]  # each voice moves to the nearest note in its range
@@ -108,7 +139,8 @@ send_max = 0.6
 send_curve = 2.0
 reverb_send = 0.35
 halo_send = 0.5                 # halo into the delay, relative to the melody
-halo_to_reverb = 0.5
+recall_send = 0.8               # recall voice into the delay, relative to the melody
+halo_to_reverb = 0.5            # (and the recall voice)
 echo_to_reverb = 0.4
 pad_to_reverb = 0.25
 reverb_rt60_s = 5.0

@@ -71,9 +71,18 @@ def melody_stats(trace: dict, info: dict) -> dict:
     iv = np.abs(np.diff(np.array(mel, float)))
     played = info.get("played", [])
     harm = {}
-    if played and "change" in played[0][1]:  # ambient: chord and key changes
+    if played and "change" in played[0][1]:  # ambient: chord and key changes, phrasing, recall
+        gen = [pl for i, pl in played if recs[i]["phase"] == "gen"]
+        on = info["onsets"][[i for i, r in enumerate(recs) if r["phase"] == "gen"]]
+        span = max(float(np.nanmax(on) - np.nanmin(on)), 1e-9) if len(on) else math.nan
         harm = {"chord_changes": sum(pl["change"] == "chord" for _, pl in played),
-                "key_changes": sum(pl["change"] == "key" for _, pl in played)}
+                "key_changes": sum(pl["change"] == "key" for _, pl in played),
+                "cadences": sum(pl["change"] == "cadence" for pl in gen),
+                "stops": sum(pl.get("pause") == "stop" for pl in gen),
+                "notes_per_s": sum(pl.get("melody") is not None for pl in gen) / span,
+                "word_notes_per_s": sum(pl.get("weight") == "word" for pl in gen) / span,
+                "tokens_per_s": len(gen) / span,
+                "recalls": sum(pl.get("recall") is not None for pl in gen)}
     if not len(iv):
         return {"leap_mean": math.nan, "steps": math.nan, "over_octave": math.nan, "leap_max": math.nan, **harm}
     return {"leap_mean": float(iv.mean()), "steps": float((iv <= 2).mean()),
@@ -149,6 +158,11 @@ def summary_table(rows: dict[str, dict]) -> str:
         (">oct", lambda m: f"{m.get('over_octave', math.nan):.0%}"),
         ("chords", lambda m: str(m["chord_changes"]) if "chord_changes" in m else "-"),
         ("keys", lambda m: str(m["key_changes"]) if "key_changes" in m else "-"),
+        ("stops (res.)", lambda m: f"{m['stops']} ({m['cadences']})" if "cadences" in m else "-"),
+        ("tok/s", lambda m: f"{m['tokens_per_s']:.2f}" if "tokens_per_s" in m else "-"),
+        ("notes/s", lambda m: f"{m['notes_per_s']:.2f}" if "notes_per_s" in m else "-"),
+        ("words/s", lambda m: f"{m['word_notes_per_s']:.2f}" if "word_notes_per_s" in m else "-"),
+        ("recalls", lambda m: str(m["recalls"]) if "recalls" in m else "-"),
         ("noise dB", lambda m: f"{m['bus_db']['noise']:.1f}" if "noise" in m["bus_db"] else "-"),
         ("echo dB", lambda m: f"{m['bus_db']['echo']:.1f}"),
         ("peak", lambda m: f"{m['peak_dbfs']:.2f}"),

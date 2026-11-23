@@ -38,6 +38,7 @@ import numpy as np
 
 from .bands import layer_bands
 from .features import Calibration, Normalizer, playback_rate
+from .phrasing import rest_tokens
 from .synth import Player, token_note
 
 
@@ -376,7 +377,7 @@ class Live:
                     at = max(rec["t"] + offset, now, (last or 0.0) + float(lc["min_gap_ms"]) / 1000.0)
                 else:
                     at = max(slot if slot is not None else now, now)
-                    slot = at + 1.0 / rate
+                    slot = at + (1.0 + rest_tokens(rec["text"], pc)) / rate
                 first_gen = False
             rec["t_play"] = at - t_sent
             schedule(at, rec, ctrl, last is None)

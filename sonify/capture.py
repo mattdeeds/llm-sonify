@@ -174,6 +174,11 @@ class Capturer:
             f["attn_reach"] = reach.mean(1)
             f["attn_reach_max"] = reach.amax(1)
             f["attn_far"] = (w * (dist >= float(cc["far_tokens"]))).sum(-1).mean(1)
+            # Where it looked: per layer, the key position the furthest-looking
+            # head weights most (the ambient style replays the note from there).
+            hmax = reach.argmax(1)  # [L, Q]
+            wh = torch.gather(w, 1, hmax[:, None, :, None].expand(-1, 1, -1, S))[:, 0]  # [L, Q, S]
+            f["attn_peak"] = wh.argmax(-1)  # [L, Q], absolute positions
             n_keys = q.float().clamp_min(1.0)  # keys 1..q
             ent = torch.special.entr(w).sum(-1)  # nats, [L, H, Q]
             norm = torch.where(n_keys > 1, n_keys.log(), torch.ones_like(n_keys))
@@ -217,7 +222,7 @@ class Capturer:
             "layer_delta_full": f["layer_delta_full"][:, qi].tolist(),
             "layer_rel": f["layer_rel"][:, qi].tolist(),
         }
-        for k in ("attn_reach", "attn_reach_max", "attn_far", "attn_entropy", "attn_sink"):
+        for k in ("attn_reach", "attn_reach_max", "attn_far", "attn_entropy", "attn_sink", "attn_peak"):
             if k in f:
                 rec[k] = f[k][:, qi].tolist()
         if prev is None:

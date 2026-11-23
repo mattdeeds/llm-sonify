@@ -59,6 +59,9 @@ tail_s = 3.0                    # silence after the last token, for the echo tai
 prompt_gain = 0.5               # the intro sweep is quieter than the answer
 prompt_chord = false            # sweep plays only the actual prompt token, not its top-k
 prompt_accents = false
+rest_stop = 0                   # rests after punctuation, in token lengths (sonify/phrasing.py):
+rest_paragraph = 0              # . ! ?  /  a blank line  /  , ; : or a newline.
+rest_breath = 0                 # The readout keeps a steady clock; the ambient style rests.
 
 [live]                          # sonify "prompt" --live, sonify live
 pace = "clock"                  # "clock": tokens play at tokens_per_sec, generation runs ahead and queues

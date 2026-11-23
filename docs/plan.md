@@ -21,6 +21,8 @@ A trace record describes the forward pass that *chose* a token: the
 distribution it came from, per-layer residual updates at that query position,
 where its attention went, and the drift of the final residual from the
 previous position. Prompt tokens get teacher-forced records (phase "prompt").
+`attn_peak` (added 2026-11-23, ambient phase 3) is, per layer, the key position
+that the furthest-looking head weights most: where the model looked back to.
 
 ## Gotchas found
 
@@ -175,7 +177,7 @@ take over later).
 Phases (stop after each):
 1. Melody, timbre, synced echo, over one held chord. Done 2026-11-23.
 2. Harmony: progression from drift, key changes, candidate halo, entropy as tension, pad follows the chord. Done 2026-11-23.
-3. Phrasing: cadences and rests, note lengths by token role, recall imitation.
+3. Phrasing: cadences and rests, note lengths by token role, recall imitation. Done 2026-11-23.
 4. Live (`sonify live --style ambient`), OSC `/melody` and `/harmony`, README.
 
 Phase 1 results (examples/ambient/, from the readout's saved traces):
@@ -222,6 +224,52 @@ Phase 2 results:
   no crossfade ever reuses a sounding slot.
 - Roughness 0.038-0.056 (phase 1 0.048-0.066, readout 0.068-0.095).
 
+User, after phase 2: sounds good, go on to phase 3.
+
+Phase 3 results:
+- Token roles (sonify/phrasing.py, from the token's own text and the one
+  before, so live and offline agree): `. ! ?` stop, a blank line paragraph,
+  `, ; :` or a newline breath; content words are held "word" notes, function
+  words / the rest of a split word / symbols are "light" (-7 dB, released
+  after 160 ms, and they leave the word note ringing), spaces and a breath's
+  bare punctuation play nothing. "Dr." and "K." count as stops (no lookahead).
+- Rests ([playback].rest_*, token lengths; 0 in mapping.toml, so the
+  readout's clock is unchanged and its renders stay bit-identical): 2 after a
+  stop or a blank line, 1 after a breath. Generated tokens/s 1.42-1.68 (was
+  2.0), melody onsets/s 1.1-1.6, held word notes/s 0.41-0.98.
+- Cadence: a stop's note is the tonic, and the chord goes back to the first
+  of the progression if it has lasted 2 s (else it holds into the next
+  sentence). A stop never moves the chord forward by drift. Drift keeps
+  accumulating across sentences and the next change picks the progression up
+  where it left off, so each sentence goes out and comes home: confident is
+  Dm G (.) Dm F (.) Dm C (.) Dm. An earlier try reset the drift total at each
+  stop: confident then had one chord change in 9 sentences.
+- Recall quote: needed a new capture field (`attn_peak`); the twelve example
+  traces were recaptured and every other field is identical, so the readout
+  renders are still bit-identical. At reach > 0.8 the engine replays the
+  note of the token at that position (its scale degree in the current key,
+  an octave up, half a token late, panned opposite, -17 dB scaled by how far
+  reach is over 0.8; at least 8 tokens back). It finds the right sources:
+  the second "Theodora Vance" quotes the prompt's; the French quotes its
+  English source word by word (La<The, météo<weather, est<is,
+  belle<beautiful, aujourd'hui<today), and so does the code comment; the
+  loop's "merrily" quotes "row, row, row your boat" (48 quotes, a canon).
+  Quotes per prompt: loop 48, french 18, recall 13, confident 8, code 5,
+  madeup 4.
+- Roughness 0.043-0.062 (phase 2 0.038-0.056). Without the pad, phrasing
+  lowers it (loop 0.019 -> 0.009, confident 0.040 -> 0.018, code 0.029 ->
+  0.022): the rise is the pad's own intervals heard in the rests (the metric
+  is normalized by level), not the melody. Light notes ringing over the held
+  note are not the cause (cutting the held note off is 0.001-0.006 rougher).
+- French has 4 key changes now (was 3): with rests, "Answer:" after the
+  first French line is more than 8 s after the switch into French, so it
+  toggles back. Key changes toggle at each switch; they don't mark a language.
+- Pad: 0-33 note changes per prompt, no crossfade ever takes a slot that is
+  still sounding. A voice going back to a note still fading out now fades
+  that slot back in (a safety net; it never happens in the examples).
+- Not yet: live mode's OSC `/sonify/token` sends the readout's note for
+  tokens that play nothing (phase 4).
+
 ## Phases
 
 1. Environment + plan. Done 2026-11-20.
@@ -230,4 +278,4 @@ Phase 2 results:
 4. Offline render of the contrast prompts, plots, listening notes. Done 2026-11-21.
 5. Live mode (sounddevice + OSC). Done 2026-11-23.
 6. Stretch, only when asked: SAE feature motifs; weights as wavetables.
-7. Ambient style, in four phases (above). Phase 1 done 2026-11-23.
+7. Ambient style, in four phases (above). Phases 1-3 done 2026-11-23.
