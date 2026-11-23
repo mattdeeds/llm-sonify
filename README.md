@@ -6,6 +6,9 @@ candidates it weighed, how hard each depth of the network worked, how far back
 it looked, and how far its state moved. The aim is a sound you can learn to
 read by ear: confident or unsure, recalling, switching topic, stuck in a loop.
 
+For a one-page visual explainer, open [`docs/infographic.html`](docs/infographic.html)
+in a browser. It plots real per-token values from the example traces.
+
 ## Setup
 
 ```sh

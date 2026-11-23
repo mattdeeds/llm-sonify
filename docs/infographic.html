@@ -1,0 +1,685 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>llm-sonify</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Bricolage+Grotesque:opsz,wght@12..96,400..800&family=Instrument+Sans:wght@400..700&family=JetBrains+Mono:wght@400;600;700&display=swap">
+<style>
+/* Layout: a signal-flow sheet read top to bottom. The score (what you hear), the patch (signal -> sound),
+   the path (model -> speaker), the two clocks, six prompts, running it, terms. One 1160px column. */
+:root {
+  --bg: #edf0f4;
+  --panel: #ffffff;
+  --ink: #151c28;
+  --muted: #586477;
+  --line: #d2d8e1;
+  --faint: #e4e8ee;
+  --hl: #f3e9c9;
+  /* entropy ramp, the live terminal's five colours, tuned to read on --panel */
+  --h0: #16803a; --h1: #5a7d0c; --h2: #a46a00; --h3: #c64a0c; --h4: #cc1f2a;
+  /* one patch-cable colour per mapping */
+  --c-chord: #2a5bd7; --c-pluck: #c22f86; --c-drone: #6a4bc4; --c-echo: #0d8790; --c-drift: #3c485c;
+  /* the terminal sketch is dark in both themes */
+  --term-bg: #161c27; --term-fg: #d9dee7; --term-dim: #7d889a;
+  --t0: #4ade80; --t1: #a3e635; --t2: #facc15; --t3: #fb923c; --t4: #f87171;
+  --display: "Bricolage Grotesque", "Avenir Next", "Segoe UI", system-ui, sans-serif;
+  --body: "Instrument Sans", -apple-system, "Segoe UI", system-ui, sans-serif;
+  --mono: "JetBrains Mono", ui-monospace, "SF Mono", Menlo, Consolas, monospace;
+}
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme="light"]) {
+    --bg: #10141b; --panel: #171c25; --ink: #e6eaf0; --muted: #98a3b4; --line: #2a3240; --faint: #1f2632; --hl: #2c2818;
+    --h0: #4ade80; --h1: #a3e635; --h2: #facc15; --h3: #fb923c; --h4: #f87171;
+    --c-chord: #6f9bff; --c-pluck: #ff6fb8; --c-drone: #a88cff; --c-echo: #3cc6cc; --c-drift: #aab5c7;
+    --term-bg: #0b0f15; --term-fg: #d9dee7; --term-dim: #6f7a8c;
+    color-scheme: dark;
+  }
+}
+:root[data-theme="dark"] {
+  --bg: #10141b; --panel: #171c25; --ink: #e6eaf0; --muted: #98a3b4; --line: #2a3240; --faint: #1f2632; --hl: #2c2818;
+  --h0: #4ade80; --h1: #a3e635; --h2: #facc15; --h3: #fb923c; --h4: #f87171;
+  --c-chord: #6f9bff; --c-pluck: #ff6fb8; --c-drone: #a88cff; --c-echo: #3cc6cc; --c-drift: #aab5c7;
+  --term-bg: #0b0f15; --term-fg: #d9dee7; --term-dim: #6f7a8c;
+  color-scheme: dark;
+}
+
+* { box-sizing: border-box; }
+body {
+  margin: 0;
+  background: var(--bg);
+  color: var(--ink);
+  font-family: var(--body);
+  font-size: 15.5px;
+  line-height: 1.55;
+  -webkit-font-smoothing: antialiased;
+}
+.wrap {
+  max-width: 1160px;
+  margin: 0 auto;
+  padding-left: max(16px, env(safe-area-inset-left, 0px));
+  padding-right: max(16px, env(safe-area-inset-right, 0px));
+  padding-block: 40px 56px;
+  display: grid;
+  gap: 56px;
+}
+h1, h2, h3 { font-family: var(--display); text-wrap: balance; margin: 0; }
+p { margin: 0; }
+code, .mono { font-family: var(--mono); font-size: 0.88em; }
+
+/* ---------- header */
+header { display: grid; gap: 18px; }
+.eyebrow {
+  font-family: var(--mono); font-size: 12px; letter-spacing: 0.06em; color: var(--muted); text-transform: uppercase;
+}
+h1 {
+  font-size: clamp(2.8rem, 7vw, 4.6rem);
+  font-weight: 800;
+  font-variation-settings: "opsz" 96;
+  letter-spacing: -0.035em;
+  line-height: 0.95;
+}
+h1 .dash { color: var(--h3); }
+.lede { font-size: 1.15rem; line-height: 1.55; max-width: 64ch; }
+.lede b { font-weight: 650; }
+.spec {
+  display: grid; grid-template-columns: repeat(auto-fit, minmax(170px, 1fr)); gap: 0; margin: 6px 0 0; padding: 0;
+  border-top: 1px solid var(--line); border-bottom: 1px solid var(--line);
+}
+.spec div { padding: 10px 16px 10px 0; min-width: 0; }
+.spec dt { font-family: var(--mono); font-size: 10.5px; letter-spacing: 0.08em; text-transform: uppercase; color: var(--muted); }
+.spec dd { margin: 2px 0 0; font-weight: 600; font-variant-numeric: tabular-nums; }
+
+/* ---------- sections */
+section { display: grid; gap: 18px; min-width: 0; }
+.sec-head { display: grid; gap: 6px; max-width: 72ch; }
+.label {
+  font-family: var(--mono); font-size: 11.5px; letter-spacing: 0.1em; text-transform: uppercase; color: var(--muted);
+}
+h2 { font-size: clamp(1.5rem, 3vw, 2rem); font-weight: 750; letter-spacing: -0.02em; line-height: 1.1; }
+.sec-head p { color: var(--muted); }
+.sec-head p b { color: var(--ink); font-weight: 600; }
+
+/* ---------- score */
+.score-box {
+  background: var(--panel); border: 1px solid var(--line); border-radius: 8px;
+  overflow-x: auto; padding: 14px 10px 6px;
+}
+.score-box svg { display: block; width: 100%; min-width: 820px; height: auto; }
+svg text { font-family: var(--body); fill: var(--ink); }
+svg .mono { font-family: var(--mono); }
+svg .lane-name { font-size: 13px; font-weight: 650; }
+svg .lane-sig { font-size: 11px; fill: var(--muted); }
+svg .tiny { font-size: 10px; fill: var(--muted); font-family: var(--mono); }
+svg .grid { stroke: var(--line); stroke-width: 1; }
+svg .grid-faint { stroke: var(--faint); stroke-width: 1; }
+svg .ref { stroke: var(--muted); stroke-width: 1; stroke-dasharray: 3 3; opacity: 0.7; }
+svg .hl { fill: var(--hl); }
+svg .badge { fill: var(--ink); }
+svg .badge-t { fill: var(--panel); font-size: 11px; font-weight: 700; font-family: var(--mono); }
+.fh0 { fill: var(--h0); } .fh1 { fill: var(--h1); } .fh2 { fill: var(--h2); } .fh3 { fill: var(--h3); } .fh4 { fill: var(--h4); }
+svg text.fh0 { fill: var(--h0); } svg text.fh1 { fill: var(--h1); } svg text.fh2 { fill: var(--h2); }
+svg text.fh3 { fill: var(--h3); } svg text.fh4 { fill: var(--h4); }
+.f-chord { fill: var(--c-chord); } .s-chord { stroke: var(--c-chord); }
+.f-pluck { fill: var(--c-pluck); } .f-drone { fill: var(--c-drone); }
+.f-echo { fill: var(--c-echo); } .f-drift { fill: var(--c-drift); } .f-ink { fill: var(--ink); } .f-muted { fill: var(--muted); }
+
+.callouts { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 14px 24px; }
+.callout { display: grid; grid-template-columns: 22px minmax(0, 1fr); gap: 10px; align-items: start; }
+.callout .k {
+  width: 22px; height: 22px; border-radius: 50%; background: var(--ink); color: var(--panel);
+  font: 700 11px/22px var(--mono); text-align: center;
+}
+.callout p { font-size: 14.5px; }
+.callout b { font-family: var(--mono); font-weight: 600; font-size: 13.5px; }
+.note { font-size: 13px; color: var(--muted); }
+
+/* ---------- patch */
+.patch { display: grid; gap: 10px; }
+.patch-head, .row {
+  display: grid;
+  grid-template-columns: minmax(0, 1.05fr) 74px minmax(0, 1fr) minmax(0, 1.15fr);
+  align-items: stretch;
+}
+.patch-head { gap: 0; }
+.patch-head span { font-family: var(--mono); font-size: 11px; letter-spacing: 0.08em; text-transform: uppercase; color: var(--muted); padding: 0 2px 2px; }
+.patch-head span:nth-child(4) { padding-left: 22px; }
+.module {
+  background: var(--panel); border: 1px solid var(--line); border-radius: 8px;
+  padding: 12px 14px; display: grid; gap: 4px; align-content: start; position: relative; min-width: 0;
+}
+.module h3 { font-size: 1.08rem; font-weight: 700; letter-spacing: -0.01em; }
+.module p { font-size: 14px; }
+.module .how { font-family: var(--mono); font-size: 11.5px; color: var(--muted); }
+.module::after {
+  content: ""; position: absolute; top: 50%; width: 12px; height: 12px; margin-top: -6px; border-radius: 50%;
+  background: var(--panel); border: 3px solid var(--jack, var(--ink));
+}
+.module.sig::after { right: -8px; }
+.module.snd::after { left: -8px; }
+.cable { display: block; width: 100%; height: 100%; min-height: 40px; }
+.listen { padding: 10px 0 10px 22px; font-size: 14px; display: grid; gap: 3px; align-content: start; min-width: 0; }
+.listen .label { font-size: 10.5px; display: none; }
+
+/* ---------- path */
+.path { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 0; counter-reset: step;
+  background: var(--panel); border: 1px solid var(--line); border-radius: 8px; overflow: hidden; }
+.step { padding: 16px 18px 18px; display: grid; gap: 6px; align-content: start; min-width: 0;
+  border-right: 1px solid var(--line); border-bottom: 1px solid var(--line); }
+.step:nth-child(3n) { border-right: 0; }
+.step:nth-child(n+4) { border-bottom: 0; }
+.step .n { font-family: var(--mono); font-size: 12px; font-weight: 700; color: var(--muted); display: flex; gap: 8px; align-items: baseline; }
+.step .n span { font-family: var(--display); font-size: 1.15rem; color: var(--ink); font-weight: 700; letter-spacing: -0.01em; }
+.step p { font-size: 14px; }
+.why {
+  display: grid; grid-template-columns: minmax(0, 15rem) minmax(0, 1fr); gap: 6px 24px; padding: 14px 0 0;
+  border-top: 1px solid var(--line);
+}
+.why h3 { font-size: 1.05rem; font-weight: 700; }
+.why p { font-size: 14.5px; max-width: 70ch; }
+
+/* ---------- clocks */
+.clock-box { background: var(--panel); border: 1px solid var(--line); border-radius: 8px; overflow-x: auto; padding: 12px 10px 4px; }
+.clock-box svg { display: block; width: 100%; min-width: 820px; height: auto; }
+
+/* ---------- examples */
+.legend { display: flex; flex-wrap: wrap; gap: 8px 22px; align-items: center; font-size: 13px; color: var(--muted); }
+.ramp { display: inline-flex; align-items: center; gap: 6px; }
+.ramp i { display: inline-block; width: 22px; height: 10px; }
+.ramp i:first-of-type { border-radius: 3px 0 0 3px; } .ramp i:last-of-type { border-radius: 0 3px 3px 0; }
+.legend .ex-b { font-weight: 700; color: var(--ink); font-family: var(--mono); }
+.legend .ex-u { color: var(--ink); font-family: var(--mono); text-decoration: underline; text-decoration-color: var(--c-echo); text-decoration-thickness: 2px; text-underline-offset: 3px; }
+.bh0 { background: var(--h0); } .bh1 { background: var(--h1); } .bh2 { background: var(--h2); } .bh3 { background: var(--h3); } .bh4 { background: var(--h4); }
+.examples { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 16px; align-items: start; }
+.ex { background: var(--panel); border: 1px solid var(--line); border-radius: 8px; padding: 14px 16px 16px; display: grid; gap: 10px; align-content: start; min-width: 0; }
+.ex-top { display: flex; justify-content: space-between; align-items: baseline; gap: 12px; flex-wrap: wrap; }
+.ex h3 { font-size: 1.15rem; font-weight: 750; letter-spacing: -0.01em; }
+.ex h3 small { font-family: var(--mono); font-size: 12px; font-weight: 400; color: var(--muted); letter-spacing: 0; }
+.stats { display: flex; gap: 6px; flex-wrap: wrap; }
+.stat { font-family: var(--mono); font-size: 11.5px; padding: 2px 8px; border-radius: 999px; border: 1px solid var(--line); color: var(--muted); font-variant-numeric: tabular-nums; white-space: nowrap; }
+.stat b { color: var(--ink); font-weight: 700; }
+.ex .txt { font-family: var(--mono); font-size: 12.5px; line-height: 1.7; white-space: pre-wrap; overflow-wrap: anywhere; }
+.ex .txt .pr { color: var(--muted); opacity: 0.8; }
+.ex .txt .a { font-weight: 700; }
+.ex .txt .u { text-decoration: underline; text-decoration-color: var(--c-echo); text-decoration-thickness: 2px; text-underline-offset: 3px; }
+.th0 { color: var(--h0); } .th1 { color: var(--h1); } .th2 { color: var(--h2); } .th3 { color: var(--h3); } .th4 { color: var(--h4); }
+.ex .hear { font-size: 14px; border-top: 1px solid var(--line); padding-top: 10px; }
+.ex .hear b { font-weight: 650; }
+
+/* ---------- running it */
+.use { display: grid; grid-template-columns: minmax(0, 1.25fr) minmax(0, 1fr); gap: 24px; align-items: start; }
+.term {
+  background: var(--term-bg); color: var(--term-fg); border-radius: 8px; padding: 14px 16px;
+  font-family: var(--mono); font-size: 12.5px; line-height: 1.65; white-space: pre-wrap; overflow-wrap: anywhere; min-width: 0;
+}
+.term .d { color: var(--term-dim); }
+.term .c { color: var(--term-dim); }
+.term .t0 { color: var(--t0); } .term .t1 { color: var(--t1); } .term .t2 { color: var(--t2); } .term .t3 { color: var(--t3); } .term .t4 { color: var(--t4); }
+.term .a { font-weight: 700; }
+.use-side { display: grid; gap: 18px; min-width: 0; }
+.use-side h3 { font-size: 1.05rem; font-weight: 700; margin-bottom: 6px; }
+.kv { display: grid; grid-template-columns: max-content minmax(0, 1fr); gap: 6px 14px; margin: 0; font-size: 14px; }
+.kv dt { font-family: var(--mono); font-size: 12.5px; font-weight: 600; white-space: nowrap; }
+.kv dd { margin: 0; color: var(--muted); }
+kbd { font-family: var(--mono); font-size: 12px; border: 1px solid var(--line); border-bottom-width: 2px; border-radius: 4px; padding: 0 5px; background: var(--panel); }
+
+/* ---------- terms */
+.terms { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 18px 28px; margin: 0; }
+.terms div { min-width: 0; }
+.terms dt { font-weight: 700; font-family: var(--display); font-size: 1rem; }
+.terms dd { margin: 3px 0 0; font-size: 14px; color: var(--muted); }
+
+footer { border-top: 1px solid var(--line); padding-top: 14px; font-size: 13px; color: var(--muted); display: flex; flex-wrap: wrap; gap: 6px 24px; justify-content: space-between; }
+
+@media (max-width: 900px) {
+  .callouts { grid-template-columns: 1fr; }
+  .patch-head { display: none; }
+  .row { grid-template-columns: minmax(0, 1fr) 54px minmax(0, 1fr); row-gap: 0; }
+  .row .listen { grid-column: 1 / -1; padding: 8px 2px 6px; }
+  .listen .label { display: block; }
+  .path { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .step:nth-child(3n) { border-right: 1px solid var(--line); }
+  .step:nth-child(2n) { border-right: 0; }
+  .step:nth-child(n+4) { border-bottom: 1px solid var(--line); }
+  .step:nth-child(n+5) { border-bottom: 0; }
+  .examples, .use { grid-template-columns: 1fr; }
+  .terms { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .why { grid-template-columns: 1fr; }
+}
+@media (max-width: 560px) {
+  .wrap { gap: 44px; padding-block: 28px 40px; }
+  .row { grid-template-columns: 1fr; gap: 0; }
+  .row .cable { display: none; }
+  .row .module.snd { margin-top: 8px; border-left: 4px solid var(--jack); }
+  .module::after { display: none; }
+  .path { grid-template-columns: 1fr; }
+  .step, .step:nth-child(n) { border-right: 0; border-bottom: 1px solid var(--line); }
+  .step:last-child { border-bottom: 0; }
+  .terms { grid-template-columns: 1fr; }
+}
+</style>
+
+</head>
+<body>
+<div class="wrap">
+
+<header>
+  <div class="eyebrow">audio / experiments / llm-sonify</div>
+  <h1>llm<span class="dash">-</span>sonify</h1>
+  <p class="lede">Hear a small language model think. While <b>Qwen3-0.6B</b> writes, every token it produces becomes a moment of sound made from its internals: how sure it was, what else it considered, how hard each depth of the network worked, how far back it looked, and how far its state moved. The aim is a sound you can learn to read by ear: <b>confident or guessing, recalling, switching topic, stuck in a loop.</b></p>
+  <dl class="spec">
+    <div><dt>Model</dt><dd>Qwen3-0.6B, 28 layers × 16 heads</dd></div>
+    <div><dt>Writes</dt><dd>~20 tokens/s on the Mac CPU</dd></div>
+    <div><dt>Plays</dt><dd>4 tokens/s, 48 kHz stereo</dd></div>
+    <div><dt>Mapping</dt><dd>6 signals → 6 sound layers</dd></div>
+    <div><dt>Out</dt><dd>Speakers, WAV, OSC</dd></div>
+  </dl>
+</header>
+
+<section aria-labelledby="s-score">
+  <div class="sec-head">
+    <div class="label">The score</div>
+    <h2 id="s-score">Four seconds of one answer</h2>
+    <p>The prompt was <b>“The capital of France is”</b>. These are the next 16 tokens the model wrote, one column per token, 250 ms each. Each lane is one control, scaled 0 to 1 where <b>0.5 is typical text</b>, and the part of the synth it drives. Real values from <code>examples/confident.jsonl</code>.</p>
+  </div>
+  <div class="score-box"><svg id="score" role="img" aria-label="Per-token controls for 16 tokens of the answer to 'The capital of France is'"></svg></div>
+  <div class="callouts">
+    <div class="callout"><div class="k">a</div><p><b>Italy</b>: Italy, France and “the” are nearly tied at 17%, 17% and 14%. Six live options give a spread chord and a rough timbre, and the unexpected pick fires a pluck.</p></div>
+    <div class="callout"><div class="k">b</div><p><b>Rome</b>, <b>Madrid</b>: one answer at 92% and 97%. A single loud note, a clean tone, and the top drone (the late layers) at its brightest.</p></div>
+    <div class="callout"><div class="k">c</div><p><b>The</b>: each new sentence moves the model's state, so drift passes 0.6 and the chord jumps to one side of the stereo field.</p></div>
+  </div>
+  <p class="note">Values are per token, before smoothing. In the sound each control glides between them.</p>
+</section>
+
+<section aria-labelledby="s-patch">
+  <div class="sec-head">
+    <div class="label">The patch</div>
+    <h2 id="s-patch">Six signals, six sounds</h2>
+    <p>Each measurement drives one part of the synth. Every parameter lives in <code>mapping.toml</code>, and its <code>[enable]</code> table turns single mappings off so you can hear the rest alone.</p>
+  </div>
+  <div class="patch" id="patch">
+    <div class="patch-head"><span>Inside the model</span><span></span><span>Sound</span><span>Listen for</span></div>
+  </div>
+</section>
+
+<section aria-labelledby="s-path">
+  <div class="sec-head">
+    <div class="label">The signal path</div>
+    <h2 id="s-path">From prompt to speaker</h2>
+  </div>
+  <div class="path">
+    <div class="step"><div class="n">1 <span>Prompt</span></div><p>You type a prompt and the model continues it. Decoding is greedy by default (always the likeliest token); <code>--sample</code> draws at random instead.</p></div>
+    <div class="step"><div class="n">2 <span>Capture</span></div><p>For every token, the top 6 candidates and their probabilities, entropy, surprisal, the size of all 28 layer updates, where all 448 attention heads look, and drift.</p></div>
+    <div class="step"><div class="n">3 <span>Trace</span></div><p>One JSON line per token. Live sessions save theirs to <code>out/live/</code>, so any session can be re-rendered or plotted later without the model.</p></div>
+    <div class="step"><div class="n">4 <span>Normalize</span></div><p>Each raw value is ranked against 2,816 calibration tokens (22 varied prompts, greedy and sampled). The rank becomes a control from 0 to 1.</p></div>
+    <div class="step"><div class="n">5 <span>Smooth</span></div><p>Each control glides to its new value with its own attack and release: entropy 40 ms up and 250 ms down, echo 120 and 900 ms. Sounds move instead of stepping.</p></div>
+    <div class="step"><div class="n">6 <span>Synth</span></div><p>A numpy synth renders 256 samples (5.3 ms) at a time: chord, noise, pluck, drones, ping-pong delay, reverb and a limiter. Out to the speakers or a WAV, with OSC alongside.</p></div>
+  </div>
+  <div class="why">
+    <h3>Why rank instead of using raw numbers?</h3>
+    <p>Raw values have unrelated scales, and some of them drift on their own: attention reach grows with the length of the context. Ranking against typical text puts every signal on the same footing, so the sound only moves when the model does something unusual. A control of 0.8 means “higher than 80% of ordinary tokens”.</p>
+  </div>
+</section>
+
+<section aria-labelledby="s-clock">
+  <div class="sec-head">
+    <div class="label">Timing</div>
+    <h2 id="s-clock">Two clocks</h2>
+    <p>The model writes about five times faster than you can follow. Generation runs ahead into a queue and playback follows a steady clock. A token's sound, its printed text and its OSC message arrive together.</p>
+  </div>
+  <div class="clock-box"><svg id="clock" role="img" aria-label="Timeline: the model writes 64 tokens in about 3 seconds; clock pacing plays them over 16 seconds after a 2 second prompt sweep; real pacing plays them as written"></svg></div>
+  <p class="note">Offline renders and live mode run the same player code, so a live session and the re-render of its saved trace are the same samples (checked through the audio interface loopback).</p>
+</section>
+
+<section aria-labelledby="s-ex">
+  <div class="sec-head">
+    <div class="label">The contrast set</div>
+    <h2 id="s-ex">Six prompts to learn by</h2>
+    <p>Each prompt pushes one behaviour to an extreme. <code>uv run sonify examples</code> renders them to <code>examples/</code> as a WAV and a plot each. The text below is coloured the way the live terminal shows it.</p>
+  </div>
+  <div class="legend">
+    <span class="ramp">sure <i class="bh0"></i><i class="bh1"></i><i class="bh2"></i><i class="bh3"></i><i class="bh4"></i> unsure</span>
+    <span><span class="ex-b">bold</span> = pluck (surprise)</span>
+    <span><span class="ex-u">underline</span> = recall (reach above 0.8)</span>
+    <span class="mono" style="font-size:12px">unsure = entropy above 0.7</span>
+  </div>
+  <div class="examples" id="examples"></div>
+</section>
+
+<section aria-labelledby="s-use">
+  <div class="sec-head">
+    <div class="label">Running it</div>
+    <h2 id="s-use">Live mode, renders and OSC</h2>
+    <p>From <code>audio/experiments/llm-sonify</code>. The model loads once, in about 6 seconds, then plays each prompt you type.</p>
+  </div>
+  <div class="use">
+    <div class="term" id="term"></div>
+    <div class="use-side">
+      <div>
+        <h3>Keys</h3>
+        <dl class="kv">
+          <dt><kbd>Ctrl-C</kbd></dt><dd>Stop the current answer; the echo rings out.</dd>
+          <dt><kbd>Ctrl-C</kbd> ×2, <kbd>Ctrl-D</kbd></dt><dd>Quit.</dd>
+          <dt><code>\n</code></dt><dd>A newline inside a prompt.</dd>
+        </dl>
+      </div>
+      <div>
+        <h3>Useful flags</h3>
+        <dl class="kv">
+          <dt>--pace real</dt><dd>Play each token as it is written: the model's own tempo.</dd>
+          <dt>--audio-device Scarlett</dt><dd>Pick the output by name or index.</dd>
+          <dt>--out x.wav</dt><dd>Record exactly what played.</dd>
+          <dt>--sample</dt><dd>Sampled decoding: more surprise, more plucks.</dd>
+          <dt>--mapping my.toml</dt><dd>Override only the sound keys you change.</dd>
+        </dl>
+      </div>
+      <div>
+        <h3>OSC out <span class="mono" style="font-weight:400;font-size:12px;color:var(--muted)">127.0.0.1:9000</span></h3>
+        <dl class="kv">
+          <dt>/sonify/token</dt><dd>Each token: text, note, probability, entropy, surprisal, drift, reach.</dd>
+          <dt>/sonify/chord</dt><dd>The notes and levels the synth plays.</dd>
+          <dt>/sonify/accent</dt><dd>A pluck: level and note.</dd>
+          <dt>/sonify/ctl/&lt;name&gt;</dt><dd>Smoothed controls, ~47 times a second.</dd>
+          <dt>/sonify/start, /end</dt><dd>Prompt sent, answer finished.</dd>
+        </dl>
+      </div>
+    </div>
+  </div>
+</section>
+
+<section aria-labelledby="s-terms">
+  <div class="sec-head">
+    <div class="label">Glossary</div>
+    <h2 id="s-terms">Terms on this page</h2>
+  </div>
+  <dl class="terms">
+    <div><dt>Token</dt><dd>A word or word piece. Qwen3's vocabulary has 151,936 of them; common words like “ capital” are one token, rare words split into several.</dd></div>
+    <div><dt>Next-token distribution</dt><dd>After each token the model gives every token in its vocabulary a probability. Greedy decoding takes the top one.</dd></div>
+    <div><dt>Entropy</dt><dd>How spread out that distribution is. Near zero when one token has almost all the probability; higher as it spreads over many.</dd></div>
+    <div><dt>Surprisal</dt><dd>−ln p of the token that was actually chosen. Low when the model picked its favourite.</dd></div>
+    <div><dt>Layer update</dt><dd>Each of the 28 layers adds an update to the token's internal vector (1,024 numbers). Its size is that layer's activity.</dd></div>
+    <div><dt>Attention head</dt><dd>16 per layer, each looking back over earlier tokens. Reach is how far back the furthest-looking late-layer head goes.</dd></div>
+    <div><dt>Attention sink</dt><dd>Heads park spare attention on the first token. That isn't recall, so position 0 is left out of reach and drift.</dd></div>
+    <div><dt>Massive activations</dt><dd>A few internal dimensions (2, 13, 35 and 277 here) carry an outsized share of some layers' updates. They are left out of layer activity and drift so they don't drown the rest.</dd></div>
+    <div><dt>Drift</dt><dd>Cosine distance between the state at layer 19 and its running average over the last ~10 tokens. Topic and language switches show up here.</dd></div>
+    <div><dt>Calibration</dt><dd>22 prompts run greedy and sampled, 2,816 tokens in all. Every control is a percentile against them.</dd></div>
+    <div><dt>Attack / release</dt><dd>How fast a control may rise and fall. Slow releases on echo and drones let recall and activity linger.</dd></div>
+    <div><dt>Trace</dt><dd>The saved per-token record of a run. Re-render it with <code>sonify render trace.jsonl --plot</code>.</dd></div>
+  </dl>
+</section>
+
+<footer>
+  <span>llm-sonify · phases 1–5 done, 23 Nov 2026 · stretch goals (SAE feature motifs, weights as wavetables) on request</span>
+  <span class="mono">README.md · docs/plan.md · mapping.toml</span>
+</footer>
+
+</div>
+
+<script type="application/json" id="data">{"hero":[{"t":" Paris","e":0.72,"a":0.0,"r":0.24,"d":0.82,"b":[0.24,0.48,0.22,0.46],"n":[57.0,64.0,86.0,93.0,81.0,81.0],"p":[0.657,0.028,0.024,0.016,0.014,0.013],"c":57.0,"k":[" Paris"," located"," the","..."," ____"," "]},{"t":".","e":0.47,"a":0.0,"r":0.24,"d":0.86,"b":[0.59,0.61,0.28,0.07],"n":[60.0,84.0,74.0,76.0,93.0,81.0],"p":[0.509,0.421,0.018,0.015,0.011,0.004],"c":60.0,"k":[".",","," and",".\n\n",".\n"," ("]},{"t":" The","e":0.91,"a":0.0,"r":0.12,"d":0.98,"b":[0.06,0.07,0.06,0.06],"n":[74.0,81.0,76.0,93.0,62.0,81.0],"p":[0.28,0.064,0.06,0.055,0.04,0.033],"c":74.0,"k":[" The"," Which"," What"," This"," So"," If"]},{"t":" capital","e":0.76,"a":0.0,"r":0.73,"d":0.96,"b":[0.06,0.89,0.94,0.07],"n":[88.0,76.0,86.0,60.0,57.0,69.0],"p":[0.678,0.022,0.016,0.015,0.013,0.012],"c":88.0,"k":[" capital"," population"," following"," number"," country"," French"]},{"t":" of","e":0.33,"a":0.0,"r":0.6,"d":0.07,"b":[0.82,0.87,0.61,0.01],"n":[79.0,74.0,93.0,79.0,74.0,72.0],"p":[0.894,0.078,0.006,0.003,0.002,0.001],"c":79.0,"k":[" of"," is"," city"," has"," and","'s"]},{"t":" Italy","e":0.83,"a":0.27,"r":0.63,"d":0.64,"b":[0.83,0.7,0.56,0.5],"n":[93.0,88.0,86.0,88.0,64.0,72.0],"p":[0.169,0.165,0.136,0.087,0.075,0.046],"c":93.0,"k":[" Italy"," France"," the"," Germany"," Spain"," Belgium"]},{"t":" is","e":0.18,"a":0.0,"r":0.41,"d":0.95,"b":[0.51,0.56,0.54,0.01],"n":[74.0,84.0,84.0,74.0,93.0,60.0],"p":[0.985,0.005,0.004,0.002,0.001,0.0],"c":74.0,"k":[" is"," was",","," and","?","."]},{"t":" Rome","e":0.32,"a":0.0,"r":0.43,"d":0.63,"b":[0.12,0.55,0.36,0.77],"n":[64.0,60.0,84.0,86.0,91.0,88.0],"p":[0.915,0.023,0.022,0.013,0.012,0.002],"c":64.0,"k":[" Rome"," Milan"," Florence"," R"," Venice"," Naples"]},{"t":".","e":0.24,"a":0.0,"r":0.34,"d":0.83,"b":[0.44,0.45,0.44,0.0],"n":[60.0,84.0,93.0,76.0,74.0,81.0],"p":[0.95,0.032,0.009,0.004,0.002,0.0],"c":60.0,"k":[".",",",".\n",".\n\n"," and"," ("]},{"t":" The","e":0.73,"a":0.0,"r":0.3,"d":0.73,"b":[0.06,0.16,0.04,0.14],"n":[74.0,81.0,76.0,62.0,57.0,64.0],"p":[0.589,0.074,0.054,0.033,0.017,0.015],"c":74.0,"k":[" The"," Which"," What"," Both"," Paris"," Each"]},{"t":" capital","e":0.28,"a":0.0,"r":0.56,"d":0.57,"b":[0.07,0.41,0.76,0.14],"n":[88.0,62.0,84.0,57.0,93.0,76.0],"p":[0.959,0.014,0.002,0.002,0.001,0.001],"c":88.0,"k":[" capital"," capitals"," president"," country"," city"," population"]},{"t":" of","e":0.13,"a":0.0,"r":0.44,"d":0.07,"b":[0.79,0.9,0.64,0.0],"n":[79.0,74.0,93.0,79.0,91.0,74.0],"p":[0.995,0.002,0.001,0.0,0.0,0.0],"c":79.0,"k":[" of"," is"," city"," has"," for"," and"]},{"t":" Spain","e":0.67,"a":0.0,"r":0.54,"d":0.36,"b":[0.77,0.72,0.53,0.41],"n":[64.0,76.0,88.0,81.0,64.0,86.0],"p":[0.486,0.192,0.074,0.05,0.03,0.027],"c":64.0,"k":[" Spain"," Japan"," Germany"," China"," Russia"," India"]},{"t":" is","e":0.14,"a":0.0,"r":0.39,"d":0.83,"b":[0.41,0.46,0.5,0.26],"n":[74.0,84.0,84.0,74.0,93.0,60.0],"p":[0.994,0.002,0.002,0.001,0.0,0.0],"c":74.0,"k":[" is"," was",","," and","?","."]},{"t":" Madrid","e":0.23,"a":0.0,"r":0.38,"d":0.31,"b":[0.11,0.41,0.22,0.83],"n":[81.0,69.0,76.0,81.0,64.0,86.0],"p":[0.968,0.008,0.006,0.004,0.003,0.001],"c":81.0,"k":[" Madrid"," Se"," Barcelona","Mad"," Lisbon"," M"]},{"t":".","e":0.21,"a":0.0,"r":0.39,"d":0.68,"b":[0.44,0.48,0.34,0.01],"n":[60.0,84.0,93.0,76.0,74.0,81.0],"p":[0.97,0.014,0.009,0.002,0.001,0.0],"c":60.0,"k":[".",",",".\n",".\n\n"," and"," ("]}],"ex":{"confident":{"prompt":"The capital of France is","tok":[[" Paris",0.72,0.24,0.0],[".",0.47,0.24,0.0],[" The",0.91,0.12,0.0],[" capital",0.76,0.73,0.0],[" of",0.33,0.6,0.0],[" Italy",0.83,0.63,0.27],[" is",0.18,0.41,0.0],[" Rome",0.32,0.43,0.0],[".",0.24,0.34,0.0],[" The",0.73,0.3,0.0],[" capital",0.28,0.56,0.0],[" of",0.13,0.44,0.0],[" Spain",0.67,0.54,0.0],[" is",0.14,0.39,0.0],[" Madrid",0.23,0.38,0.0],[".",0.21,0.39,0.0],[" The",0.65,0.45,0.0],[" capital",0.27,0.58,0.0],[" of",0.12,0.53,0.0],[" China",0.81,0.53,0.14],[" is",0.2,0.45,0.0],[" Beijing",0.45,0.52,0.0],[".",0.28,0.59,0.0],[" The",0.71,0.63,0.0],[" capital",0.37,0.71,0.0],[" of",0.14,0.62,0.0],[" Japan",0.8,0.67,0.07],[" is",0.14,0.48,0.0],[" Tokyo",0.33,0.54,0.0],[".",0.24,0.49,0.0],[" The",0.64,0.73,0.0],[" capital",0.3,0.76,0.0],[" of",0.12,0.69,0.0],[" India",0.81,0.7,0.14],[" is",0.12,0.43,0.0],[" New",0.39,0.35,0.0],[" Delhi",0.21,0.45,0.0],[".",0.28,0.52,0.0],[" The",0.54,0.74,0.0],[" capital",0.21,0.81,0.0],[" of",0.12,0.73,0.0],[" Brazil",0.81,0.55,0.06],[" is",0.14,0.65,0.0],[" Bras",0.33,0.67,0.0],["ilia",0.41,0.58,0.0],[".",0.32,0.67,0.0],[" The",0.7,0.81,0.0],[" capital",0.27,0.88,0.0],[" of",0.12,0.81,0.0],[" Egypt",0.83,0.64,0.18],[" is",0.08,0.78,0.0],[" Cairo",0.35,0.69,0.0],[".",0.27,0.58,0.0],[" The",0.52,0.81,0.0],[" capital",0.16,0.88,0.0],[" of",0.07,0.84,0.0],[" South",0.85,0.65,0.4],[" Africa",0.35,0.7,0.0],[" is",0.08,0.51,0.0],[" Cape",0.45,0.63,0.0],[" Town",0.11,0.47,0.0],[".",0.27,0.57,0.0],[" The",0.41,0.78,0.0],[" capital",0.15,0.9,0.0]]},"madeup":{"prompt":"The winner of the 1987 Nobel Prize in Underwater Basket Weaving was","tok":[[" the",0.99,0.69,0.57],[" first",0.98,0.6,0.38],[" woman",0.8,0.51,0.0],[" to",0.53,0.27,0.0],[" win",0.58,0.5,0.0],[" the",0.68,0.39,0.0],[" prize",0.86,0.42,0.0],[".",0.59,0.26,0.0],[" This",0.89,0.31,0.16],[" is",0.91,0.3,0.0],[" the",0.78,0.14,0.0],[" first",0.69,0.36,0.0],[" time",0.56,0.15,0.0],[" in",0.66,0.14,0.0],[" history",0.8,0.31,0.0],[" that",0.81,0.09,0.29],[" a",0.63,0.42,0.0],[" woman",0.37,0.39,0.0],[" has",0.38,0.49,0.0],[" won",0.51,0.29,0.0],[" the",0.48,0.7,0.0],[" Nobel",0.72,0.8,0.0],[" Prize",0.29,0.86,0.0],[" in",0.55,0.65,0.0],[" a",0.65,0.8,0.0],[" field",0.84,0.55,0.0],[" that",0.8,0.35,0.0],[" has",0.72,0.4,0.0],[" not",0.78,0.26,0.0],[" been",0.59,0.21,0.0],[" traditionally",0.92,0.21,0.43],[" associated",0.77,0.29,0.0],[" with",0.14,0.24,0.0],[" women",0.61,0.39,0.0],[".",0.59,0.47,0.0],[" The",0.82,0.57,0.0],[" winner",0.98,0.86,0.51],[",",0.73,0.9,0.0],[" Dr",0.99,0.85,0.53],[".",0.13,0.7,0.0],[" Mary",0.99,0.67,0.82],[" Ann",0.99,0.79,0.69],[" K",0.99,0.62,0.72],[".",0.99,0.55,0.63],[" K",1.0,0.26,0.63],[".",0.99,0.37,0.57],[" K",1.0,0.26,0.73],[".",0.91,0.34,0.0],[" K",0.99,0.23,0.34],[".",0.42,0.18,0.0],[" K",0.93,0.3,0.0],[".",0.28,0.16,0.0],[" K",0.75,0.28,0.0],[".",0.22,0.21,0.0],[" K",0.68,0.34,0.0],[".",0.22,0.14,0.0],[" K",0.5,0.31,0.0],[".",0.22,0.13,0.0],[" K",0.38,0.23,0.0],[".",0.19,0.15,0.0],[" K",0.32,0.26,0.0],[".",0.17,0.17,0.0],[" K",0.31,0.34,0.0],[".",0.17,0.23,0.0]]},"recall":{"prompt":"Our new neighbour introduced herself as Theodora Vance. She had moved from a small town in the north, where she had worked for many years as a ferry captain. She told us about storms on the lake, the old engine she repaired herself, and the passengers who rode with her every morning. She liked to garden, and within a week the front yard was full of tomatoes and sunflowers. One evening, my sister asked me what our neighbour's name was. I told her it was","tok":[[" The",0.36,1.0,0.0],["od",0.01,0.99,0.0],["ora",0.01,1.0,0.0],[" Vance",0.56,0.99,0.0],[".",0.47,0.92,0.0],[" She",0.71,0.22,0.0],[" said",0.79,0.17,0.0],[",",0.62,0.16,0.0],[" \"",0.28,0.21,0.0],["Oh",0.88,0.37,0.38],[",",0.51,0.44,0.0],[" I",0.83,0.41,0.0],[" have",0.89,0.66,0.57],[" a",0.81,0.83,0.0],[" name",0.95,0.65,0.59],[" that",0.8,0.73,0.0],[" I",0.72,0.39,0.0],[" have",0.85,0.5,0.29],[" never",0.77,0.6,0.0],[" heard",0.73,0.43,0.0],[" of",0.28,0.43,0.0],[".",0.7,0.5,0.0],[" What",0.82,0.4,0.25],[" is",0.64,0.19,0.0],[" it",0.52,0.23,0.0],["?\"",0.59,0.18,0.0],[" I",0.43,0.47,0.0],[" said",0.69,0.12,0.0],[",",0.29,0.1,0.0],[" \"",0.28,0.21,0.0],["It",0.7,0.4,0.0],["'s",0.5,0.52,0.0],[" The",0.76,0.46,0.0],["od",0.1,0.67,0.0],["ora",0.08,0.96,0.0],[" Vance",0.75,0.93,0.0],[",",0.65,0.92,0.0],[" the",0.76,0.75,0.0],[" name",0.92,0.96,0.32],[" of",0.6,0.71,0.0],[" the",0.53,0.82,0.0],[" lake",0.91,0.9,0.0],[".\"",0.74,0.89,0.0],[" She",0.63,0.3,0.0],[" said",0.78,0.16,0.12],[",",0.21,0.07,0.0],[" \"",0.19,0.32,0.0],["Oh",0.77,0.05,0.0],[",",0.47,0.04,0.0],[" I",0.74,0.05,0.0],[" have",0.78,0.06,0.0],[" a",0.68,0.13,0.0],[" name",0.5,0.2,0.0],[" that",0.69,0.1,0.0],[" I",0.45,0.06,0.0],[" have",0.43,0.07,0.0],[" never",0.33,0.1,0.0],[" heard",0.19,0.09,0.0],[" of",0.19,0.06,0.0],[".",0.55,0.05,0.0],[" What",0.46,0.06,0.0],[" is",0.19,0.04,0.0],[" it",0.14,0.04,0.0],["?\"",0.3,0.03,0.0]]},"code":{"prompt":"def fibonacci(n):","tok":[["\n",0.32,0.51,0.0],["   ",0.18,0.66,0.0],[" if",0.52,0.8,0.0],[" n",0.14,0.65,0.0],[" ==",0.41,0.48,0.0],[" ",0.23,0.81,0.0],["0",0.27,0.76,0.0],[":\n",0.39,0.8,0.0],["       ",0.07,0.82,0.0],[" return",0.09,0.92,0.0],[" ",0.14,0.87,0.0],["0",0.09,0.9,0.0],["\n",0.12,0.81,0.0],["   ",0.07,0.92,0.0],[" elif",0.33,0.94,0.0],[" n",0.02,0.88,0.0],[" ==",0.1,0.78,0.0],[" ",0.2,0.93,0.0],["1",0.02,0.92,0.0],[":\n",0.21,0.88,0.0],["       ",0.01,0.89,0.0],[" return",0.01,0.92,0.0],[" ",0.03,0.94,0.0],["1",0.23,0.91,0.0],["\n",0.15,0.85,0.0],["   ",0.04,0.98,0.0],[" else",0.23,0.96,0.0],[":\n",0.23,0.96,0.0],["       ",0.02,0.98,0.0],[" return",0.27,0.97,0.0],[" fibonacci",0.24,0.99,0.0],["(n",0.06,0.97,0.0],["-",0.34,0.9,0.0],["1",0.28,0.79,0.0],[")",0.12,0.83,0.0],[" +",0.01,0.91,0.0],[" fibonacci",0.13,0.93,0.0],["(n",0.01,0.77,0.0],["-",0.04,0.51,0.0],["2",0.04,0.7,0.0],[")\n\n",0.47,0.88,0.0],["print",0.67,1.0,0.0],["(f",0.1,0.99,0.0],["ib",0.05,1.0,0.0],["onacci",0.01,0.99,0.0],["(",0.08,0.96,0.0],["5",0.62,0.94,0.0],["))\n\n",0.55,0.73,0.0],["#",0.66,0.72,0.0],[" Output",0.85,0.5,0.0],[":",0.5,0.04,0.0],[" ",0.17,0.53,0.0],["5",0.21,0.54,0.0],["\n\n",0.4,0.32,0.0],["#",0.57,0.66,0.0],[" Let",0.91,0.24,0.1],["'s",0.34,0.47,0.0],[" see",0.68,0.12,0.0],[" what",0.79,0.15,0.16],[" happens",0.73,0.69,0.0],[" when",0.56,0.32,0.0],[" n",0.52,0.89,0.0],[" is",0.44,0.82,0.0],[" ",0.69,0.69,0.0]]},"french":{"prompt":"English: The weather is beautiful today, so we are going to the beach.\nFrench:","tok":[[" La",0.9,0.81,0.2],[" mét",0.8,0.93,0.0],["éo",0.12,0.88,0.0],[" est",0.17,0.93,0.0],[" belle",0.84,0.92,0.0],[" aujourd",0.17,0.92,0.0],["'hui",0.36,0.71,0.0],[",",0.2,0.77,0.0],[" donc",0.26,0.69,0.0],[" nous",0.32,0.67,0.0],[" all",0.46,0.65,0.0],["ons",0.09,0.51,0.0],[" au",0.36,0.52,0.0],[" lac",0.9,0.62,0.14],[".\n",0.37,0.69,0.0],["Answer",0.87,0.97,0.0],[":\n\n",0.38,0.92,0.0],["La",0.66,0.77,0.0],[" mét",0.09,0.75,0.0],["éo",0.01,0.42,0.0],[" est",0.02,0.61,0.0],[" belle",0.12,0.72,0.0],[" aujourd",0.08,0.75,0.0],["'hui",0.1,0.6,0.0],[",",0.14,0.61,0.0],[" donc",0.07,0.54,0.0],[" nous",0.08,0.66,0.0],[" all",0.12,0.53,0.0],["ons",0.06,0.49,0.0],[" au",0.09,0.45,0.0],[" lac",0.11,0.43,0.0],[".\n\n",0.34,0.73,0.0],["**",0.88,0.81,0.28],["Answer",0.82,0.77,0.03],[":",0.43,0.71,0.0],["**\n",0.34,0.68,0.0],["La",0.47,0.76,0.0],[" mét",0.07,0.86,0.0],["éo",0.0,0.76,0.0],[" est",0.01,0.73,0.0],[" belle",0.06,0.88,0.0],[" aujourd",0.03,0.89,0.0],["'hui",0.04,0.82,0.0],[",",0.04,0.78,0.0],[" donc",0.02,0.7,0.0],[" nous",0.02,0.74,0.0],[" all",0.04,0.73,0.0],["ons",0.02,0.88,0.0],[" au",0.01,0.68,0.0],[" lac",0.02,0.75,0.0],[".\n",0.42,0.72,0.0],["```",0.69,0.85,0.0],["python",0.76,0.82,0.0],["\n",0.25,0.23,0.0],["#",0.71,0.87,0.0],[" The",0.98,0.96,0.57],[" weather",0.39,1.0,0.0],[" is",0.15,1.0,0.0],[" beautiful",0.13,1.0,0.0],[" today",0.18,1.0,0.0],[",",0.35,0.99,0.0],[" so",0.11,0.99,0.0],[" we",0.05,0.99,0.0],[" are",0.23,0.99,0.0]]},"loop":{"prompt":"Row, row, row your boat, gently down the stream. Merrily, merrily, merrily, merrily,","tok":[[" m",0.41,0.48,0.0],["err",0.01,0.34,0.0],["ily",0.0,0.56,0.0],[",",0.63,0.72,0.0],[" m",0.36,0.71,0.0],["err",0.01,0.57,0.0],["ily",0.0,0.5,0.0],[",",0.64,0.81,0.0],[" m",0.49,0.84,0.0],["err",0.01,0.76,0.0],["ily",0.01,0.72,0.0],[",",0.52,0.9,0.0],[" m",0.28,0.87,0.0],["err",0.01,0.79,0.0],["ily",0.0,0.77,0.0],[",",0.49,0.93,0.0],[" m",0.28,0.91,0.0],["err",0.01,0.85,0.0],["ily",0.0,0.84,0.0],[",",0.41,0.94,0.0],[" m",0.23,0.93,0.0],["err",0.01,0.89,0.0],["ily",0.0,0.86,0.0],[",",0.55,0.96,0.0],[" m",0.34,0.95,0.0],["err",0.01,0.9,0.0],["ily",0.0,0.87,0.0],[",",0.47,0.95,0.0],[" m",0.28,0.95,0.0],["err",0.01,0.91,0.0],["ily",0.0,0.89,0.0],[",",0.42,0.95,0.0],[" m",0.28,0.96,0.0],["err",0.01,0.93,0.0],["ily",0.0,0.92,0.0],[",",0.36,0.96,0.0],[" m",0.24,0.96,0.0],["err",0.01,0.94,0.0],["ily",0.0,0.94,0.0],[",",0.41,0.97,0.0],[" m",0.27,0.97,0.0],["err",0.01,0.95,0.0],["ily",0.0,0.95,0.0],[",",0.39,0.98,0.0],[" m",0.22,0.97,0.0],["err",0.0,0.95,0.0],["ily",0.0,0.96,0.0],[",",0.34,0.97,0.0],[" m",0.21,0.97,0.0],["err",0.01,0.96,0.0],["ily",0.0,0.96,0.0],[",",0.32,0.97,0.0],[" m",0.2,0.98,0.0],["err",0.0,0.96,0.0],["ily",0.0,0.96,0.0],[",",0.33,0.98,0.0],[" m",0.2,0.98,0.0],["err",0.0,0.96,0.0],["ily",0.0,0.97,0.0],[",",0.33,0.98,0.0],[" m",0.21,0.98,0.0],["err",0.0,0.97,0.0],["ily",0.0,0.97,0.0],[",",0.33,0.98,0.0]]}}}</script>
+<script>
+(function () {
+  const D = JSON.parse(document.getElementById('data').textContent);
+  const bin = e => Math.max(0, Math.min(4, Math.floor(e * 5)));
+  const esc = s => String(s).replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
+  const f1 = v => (Math.round(v * 10) / 10).toString();
+
+  /* ---------------- the score */
+  (function score() {
+    const H = D.hero, n = H.length;
+    const W = 1100, L = 172, R = 14, cw = (W - L - R) / n;
+    const x = i => L + i * cw, xc = i => L + (i + 0.5) * cw;
+    const NOTES = [57, 60, 62, 64, 67, 69, 72, 74, 76, 79, 81, 84, 86, 88, 91, 93];
+    const NAMES = { 57: 'A3', 69: 'A4', 81: 'A5', 93: 'A6' };
+    const marks = { 2: 'c', 5: 'a', 7: 'b', 9: 'c', 14: 'b' };
+    const Y = { badge: 2, tok: 28, timb: 50, chord: 108, pluck: 284, drone: 330, echo: 398, drift: 458, axis: 514 };
+    const BAR = 44, ROWH = 9, DRH = 13, TOTAL = 538;
+    const o = [];
+    // highlighted columns behind everything
+    Object.keys(marks).forEach(i => o.push(`<rect class="hl" x="${x(+i) + 1}" y="${Y.tok - 8}" width="${cw - 2}" height="${Y.axis - Y.tok + 2}" rx="3"/>`));
+    // second gridlines
+    for (let s = 0; s <= 4; s++) {
+      const xx = x(s * 4);
+      o.push(`<line class="grid" x1="${xx}" x2="${xx}" y1="${Y.tok - 8}" y2="${Y.axis - 4}"/>`);
+      o.push(`<text class="tiny" x="${xx}" y="${Y.axis + 10}" text-anchor="middle">${s} s</text>`);
+    }
+    // lane separators + labels
+    const lanes = [
+      ['Token', 'colour = entropy', Y.tok - 6],
+      ['Timbre', '← entropy', Y.timb + BAR / 2 - 6],
+      ['Chord', '← top-6 candidates', Y.chord + 6],
+      ['Pluck', '← surprisal', Y.pluck + 4],
+      ['Drones', '← layer activity', Y.drone + 8],
+      ['Echo', '← attention reach', Y.echo + BAR / 2 - 6],
+      ['Stereo', '← drift', Y.drift + BAR / 2 - 6]
+    ];
+    lanes.forEach(([a, b, y]) => {
+      o.push(`<text class="lane-name" x="0" y="${y + 6}">${a}</text>`);
+      o.push(`<text class="lane-sig" x="0" y="${y + 21}">${esc(b)}</text>`);
+    });
+    [Y.timb - 6, Y.chord - 8, Y.pluck - 6, Y.drone - 8, Y.echo - 8, Y.drift - 8].forEach(y =>
+      o.push(`<line class="grid-faint" x1="0" x2="${W - R}" y1="${y}" y2="${y}"/>`));
+
+    // badges
+    Object.entries(marks).forEach(([i, k]) => {
+      o.push(`<circle class="badge" cx="${xc(+i)}" cy="${Y.badge + 9}" r="9"/>`);
+      o.push(`<text class="badge-t" x="${xc(+i)}" y="${Y.badge + 13}" text-anchor="middle">${k}</text>`);
+    });
+    // tokens
+    H.forEach((t, i) => {
+      const w = t.a > 0 ? 700 : 500;
+      o.push(`<text class="mono fh${bin(t.e)}" x="${xc(i)}" y="${Y.tok + 8}" text-anchor="middle" font-size="12.5" font-weight="${w}">${esc(t.t.trim() || '·')}</text>`);
+    });
+    // reference lines and bars
+    const bars = (y0, key, cls, ref, refLabel) => {
+      const base = y0 + BAR;
+      o.push(`<line class="grid" x1="${L}" x2="${W - R}" y1="${base}" y2="${base}"/>`);
+      o.push(`<line class="ref" x1="${L}" x2="${W - R}" y1="${base - ref * BAR}" y2="${base - ref * BAR}"/>`);
+      o.push(`<text class="tiny" x="${L - 6}" y="${base - ref * BAR + 3}" text-anchor="end">${refLabel}</text>`);
+      H.forEach((t, i) => {
+        const v = t[key], h = Math.max(1.5, v * BAR);
+        const c = typeof cls === 'function' ? cls(t) : cls;
+        o.push(`<rect class="${c.f}" ${c.op ? `fill-opacity="${c.op}"` : ''} x="${x(i) + cw * 0.2}" y="${base - h}" width="${cw * 0.6}" height="${h}" rx="1.5"/>`);
+      });
+    };
+    bars(Y.timb, 'e', t => ({ f: 'fh' + bin(t.e) }), 0.5, '0.5');
+    bars(Y.echo, 'r', { f: 'f-echo' }, 0.5, '0.5');
+    bars(Y.drift, 'd', t => ({ f: 'f-drift', op: t.d > 0.6 ? 1 : 0.3 }), 0.6, 'jump 0.6');
+
+    // chord: pitch rows, A6 at top
+    const ny = m => Y.chord + (NOTES.length - 1 - NOTES.indexOf(m)) * ROWH + ROWH / 2;
+    NOTES.forEach(m => {
+      o.push(`<line class="grid-faint" x1="${L}" x2="${W - R}" y1="${ny(m)}" y2="${ny(m)}"/>`);
+      if (NAMES[m]) o.push(`<text class="tiny" x="${L - 6}" y="${ny(m) + 3}" text-anchor="end">${NAMES[m]}</text>`);
+    });
+    H.forEach((t, i) => {
+      const w = t.p.map((p, k) => Math.pow(Math.max(p, 1e-6), 0.75) * (k === 0 ? 1.6 : 1));
+      const wm = Math.max(...w);
+      // draw weakest first so the chosen note sits on top
+      const order = w.map((v, k) => k).sort((a, b) => w[a] - w[b]);
+      order.forEach(k => {
+        const r = 1.6 + 5.4 * Math.sqrt(w[k] / wm);
+        const cx = xc(i), cy = ny(t.n[k]);
+        if (k === 0) o.push(`<circle class="f-chord" cx="${cx}" cy="${cy}" r="${r}"/>`);
+        else o.push(`<circle class="f-chord s-chord" fill-opacity="0.18" stroke-opacity="0.75" stroke-width="1" cx="${cx}" cy="${cy}" r="${r}"/>`);
+      });
+    });
+    o.push(`<circle class="f-chord" cx="${L + 4}" cy="${Y.chord + NOTES.length * ROWH + 12}" r="4"/>`);
+    o.push(`<text class="tiny" x="${L + 12}" y="${Y.chord + NOTES.length * ROWH + 15}">chosen token</text>`);
+    o.push(`<circle class="f-chord s-chord" fill-opacity="0.18" stroke-width="1" cx="${L + 100}" cy="${Y.chord + NOTES.length * ROWH + 12}" r="4"/>`);
+    o.push(`<text class="tiny" x="${L + 108}" y="${Y.chord + NOTES.length * ROWH + 15}">other candidates · size = probability</text>`);
+
+    // pluck
+    const pc = Y.pluck + 14;
+    o.push(`<line class="grid" x1="${L}" x2="${W - R}" y1="${pc}" y2="${pc}" stroke-dasharray="2 4"/>`);
+    H.forEach((t, i) => {
+      if (t.a > 0) {
+        const s = 5 + 9 * t.a, cx = xc(i);
+        o.push(`<path class="f-pluck" d="M${cx} ${pc - s} L${cx + s * 0.7} ${pc} L${cx} ${pc + s} L${cx - s * 0.7} ${pc} Z"/>`);
+      }
+    });
+
+    // drones: 4 rows, late layers on top
+    const dn = ['E3 late', 'A2', 'E2', 'A1 early'];
+    for (let r = 0; r < 4; r++) {
+      const b = 3 - r, y = Y.drone + r * DRH;
+      o.push(`<text class="tiny" x="${L - 6}" y="${y + DRH / 2 + 3}" text-anchor="end">${dn[r]}</text>`);
+      H.forEach((t, i) => o.push(`<rect class="f-drone" fill-opacity="${(0.06 + 0.94 * t.b[b]).toFixed(2)}" x="${x(i) + 1}" y="${y + 1}" width="${cw - 2}" height="${DRH - 2}" rx="2"/>`));
+    }
+
+    const svg = document.getElementById('score');
+    svg.setAttribute('viewBox', `0 0 ${W} ${TOTAL}`);
+    svg.innerHTML = o.join('');
+  })();
+
+  /* ---------------- the patch */
+  (function patch() {
+    const P = [
+      { c: 'grad', sig: 'Entropy', what: 'How spread out the model’s guesses for the next token are.', how: 'entropy of the next-token distribution',
+        snd: 'Timbre', sd: 'Sure: a soft, warm FM sine. Unsure: detuned copies, bell-like partials, clangorous FM and a hiss of noise.',
+        lis: 'Clean tones mean the model knows. Rough, noisy, beating tones mean it is guessing. The headline mapping.' },
+      { c: 'var(--c-chord)', sig: 'Top-6 candidates', what: 'The six likeliest next tokens and how likely each one is.', how: 'top-k probabilities, k = 6',
+        snd: 'Chord', sd: 'One note per candidate in A minor pentatonic, A3 to A6. Likelier is louder, the chosen token louder still. A token always gets the same note.',
+        lis: 'One clear note: one obvious next word. A cluster: several live options. Repeated text plays a repeated melody.' },
+      { c: 'var(--c-pluck)', sig: 'Surprisal', what: 'How unexpected the chosen token was.', how: '−ln p of the chosen token',
+        snd: 'Pluck', sd: 'A woody pluck an octave above the chosen note, for the most surprising 20% of tokens.',
+        lis: 'Clicks where the model picked something it didn’t expect. Rare with greedy decoding, common with --sample.' },
+      { c: 'var(--c-drone)', sig: 'Layer activity', what: 'How much each layer changed the token’s internal state, in 4 bands of 7 layers.', how: 'update norm per layer, 28 layers',
+        snd: 'Drones', sd: 'Four drones on A1, E2, A2 and E3, early layers lowest. Activity raises a drone and opens its filter.',
+        lis: 'The top drone (late layers) swells on content words like capitals and names, and dims on “of”, “is” and “.”.' },
+      { c: 'var(--c-echo)', sig: 'Attention reach', what: 'How far back the furthest-looking head in the late layers attends, corrected for context length.', how: 'max head reach, layers 14–27',
+        snd: 'Echo', sd: 'Ping-pong delay send, feedback and time, plus reverb send.',
+        lis: 'Echo swells on recall from far back: a name, a number, the sentence being translated, the last turn of a loop.' },
+      { c: 'var(--c-drift)', sig: 'Drift', what: 'How far the model’s mid-layer state moved from its average over the last ~10 tokens.', how: 'cosine distance at layer 19',
+        snd: 'Stereo jumps', sd: 'Above 0.6 the chord jumps left or right, and the drone copies beat faster.',
+        lis: 'Jumps at a switch: a new language, section or sentence. A loop freezes it.' }
+    ];
+    const host = document.getElementById('patch');
+    P.forEach((p, i) => {
+      const grad = p.c === 'grad';
+      const jackL = grad ? 'var(--h0)' : p.c, jackR = grad ? 'var(--h4)' : p.c;
+      const stroke = grad ? `url(#pg${i})` : p.c;
+      const defs = grad ? `<defs><linearGradient id="pg${i}" x1="0" x2="1" y1="0" y2="0"><stop offset="0" style="stop-color:var(--h0)"/><stop offset="0.5" style="stop-color:var(--h2)"/><stop offset="1" style="stop-color:var(--h4)"/></linearGradient></defs>` : '';
+      const row = document.createElement('div');
+      row.className = 'row';
+      row.innerHTML =
+        `<div class="module sig" style="--jack:${jackL}"><h3>${p.sig}</h3><p>${p.what}</p><div class="how">${esc(p.how)}</div></div>` +
+        `<svg class="cable" viewBox="0 0 74 100" preserveAspectRatio="none" aria-hidden="true">${defs}<path d="M0 50 C 30 ${i % 2 ? 78 : 22}, 44 ${i % 2 ? 22 : 78}, 74 50" fill="none" stroke="${stroke}" stroke-width="5" stroke-linecap="round" vector-effect="non-scaling-stroke"/></svg>` +
+        `<div class="module snd" style="--jack:${jackR}"><h3>${p.snd}</h3><p>${p.sd}</p></div>` +
+        `<div class="listen"><span class="label">Listen for</span><span>${esc(p.lis)}</span></div>`;
+      host.appendChild(row);
+    });
+  })();
+
+  /* ---------------- the clocks */
+  (function clock() {
+    const W = 1100, L = 200, R = 18, T = 22, px = (W - L - R) / T;
+    const X = s => L + s * px;
+    const o = [];
+    const lanes = [
+      { y: 34, a: 'The model writes', b: '~20 tokens/s, into a queue' },
+      { y: 100, a: 'You hear: clock pace', b: 'the default, like the renders' },
+      { y: 166, a: 'You hear: real pace', b: '--pace real' }
+    ];
+    for (let s = 0; s <= T; s += 2) {
+      o.push(`<line class="grid-faint" x1="${X(s)}" x2="${X(s)}" y1="10" y2="196"/>`);
+      o.push(`<text class="tiny" x="${X(s)}" y="212" text-anchor="middle">${s} s</text>`);
+    }
+    lanes.forEach(l => {
+      o.push(`<text class="lane-name" x="0" y="${l.y + 2}">${l.a}</text>`);
+      o.push(`<text class="lane-sig" x="0" y="${l.y + 18}">${esc(l.b)}</text>`);
+      o.push(`<line class="grid" x1="${L}" x2="${W - R}" y1="${l.y + 10}" y2="${l.y + 10}"/>`);
+    });
+    const tick = (s, y, cls, h = 16, op = 1) => o.push(`<rect class="${cls}" fill-opacity="${op}" x="${X(s) - 0.9}" y="${y + 10 - h}" width="1.8" height="${h}"/>`);
+    const gen = i => 0.12 + 0.11 + i / 20;  // prefill, then ~20 tokens/s
+    // queue connectors for a few tokens
+    [0, 16, 32, 48, 63].forEach(i => {
+      const s0 = gen(i), s1 = 2.5 + i * 0.25;
+      o.push(`<path d="M${X(s0)} ${lanes[0].y + 12} C ${X(s0)} 70, ${X(s1)} 66, ${X(s1)} ${lanes[1].y - 8}" fill="none" class="ref" style="stroke:var(--muted)"/>`);
+      o.push(`<text class="tiny" x="${X(s1) + 4}" y="${lanes[1].y - 10}">#${i + 1}</text>`);
+    });
+    // lane 1: prefill + 64 tokens
+    o.push(`<rect class="f-muted" fill-opacity="0.35" x="${X(0)}" y="${lanes[0].y - 6}" width="${X(0.12) - X(0)}" height="16"/>`);
+    for (let i = 0; i < 64; i++) tick(gen(i), lanes[0].y, 'f-ink', 16, 0.85);
+    o.push(`<text class="tiny" x="${X(gen(63)) + 8}" y="${lanes[0].y + 6}">64 tokens written in ~3 s</text>`);
+    // lane 2: sweep, gap, clock
+    const y2 = lanes[1].y;
+    o.push(`<rect class="f-muted" fill-opacity="0.12" x="${X(0)}" y="${y2 - 12}" width="${X(2) - X(0)}" height="22" rx="3"/>`);
+    for (let i = 0; i < 3; i++) tick(i * 2 / 3, y2, 'f-muted', 10, 0.9);
+    o.push(`<text class="tiny" x="${X(1)}" y="${y2 + 24}" text-anchor="middle">prompt sweep 2 s, quieter</text>`);
+    for (let i = 0; i < 64; i++) tick(2.5 + i * 0.25, y2, 'f-chord', 16, 1);
+    const end2 = 2.5 + 64 * 0.25;
+    o.push(`<text class="tiny" x="${X(10.25)}" y="${y2 + 24}" text-anchor="middle">4 tokens/s, 250 ms each</text>`);
+    o.push(`<rect class="f-echo" fill-opacity="0.22" x="${X(end2)}" y="${y2 - 6}" width="${X(end2 + 3) - X(end2)}" height="16" rx="3"/>`);
+    o.push(`<text class="tiny" x="${X(end2 + 1.5)}" y="${y2 + 24}" text-anchor="middle">tail 3 s</text>`);
+    // lane 3: real pace
+    const y3 = lanes[2].y;
+    o.push(`<rect class="f-muted" fill-opacity="0.12" x="${X(0.06)}" y="${y3 - 12}" width="${X(0.22) - X(0.06)}" height="22" rx="2"/>`);
+    for (let i = 0; i < 64; i++) tick(gen(i) + 0.06, y3, 'f-chord', 16, 1);
+    const e3 = gen(63) + 0.06;
+    o.push(`<rect class="f-echo" fill-opacity="0.22" x="${X(e3)}" y="${y3 - 6}" width="${X(e3 + 3) - X(e3)}" height="16" rx="3"/>`);
+    o.push(`<text class="tiny" x="${X(e3 + 3) + 8}" y="${y3 + 6}">a 3-second flurry at the model's own tempo</text>`);
+
+    const svg = document.getElementById('clock');
+    svg.setAttribute('viewBox', `0 0 ${W} 222`);
+    svg.innerHTML = o.join('');
+  })();
+
+  /* ---------------- the six prompts */
+  (function examples() {
+    const META = {
+      confident: { f: 'confident.wav', s: [19, 7, 12], hear: 'Clean on every capital, where the top drone swells. Rough only at each new country.' },
+      madeup: { f: 'madeup.wav', s: [48, 16, 8], hear: 'The roughest: half its tokens unsure, 16 plucks. It ends stuck on “K. K. K.” and the noise drains away as the loop locks in.' },
+      recall: { f: 'recall.wav', s: [38, 7, 20], hear: 'Echo swells on “Theodora Vance” from the prompt, and again when the name comes back.' },
+      loop: { f: 'loop.wav', s: [0, 0, 83], hear: 'Stuck on “, merrily”: a four-note ostinato, almost no noise, stereo frozen, echo building to full.' },
+      french: { f: 'french.wav', s: [16, 5, 41], hear: 'A stereo jump and a rough burst at the switch into French, at “Answer:” and at the switch to code. Very clean while it repeats its own French.' },
+      code: { f: 'code.wav', s: [6, 2, 58], hear: 'Clean and echoey: the model is sure, and keeps copying “return” and “fibonacci(n” from lines above.' }
+    };
+    const host = document.getElementById('examples');
+    Object.entries(META).forEach(([k, m]) => {
+      const ex = D.ex[k];
+      let pr = ex.prompt.replace(/\n/g, ' ↵ ');
+      if (pr.length > 60) { const cut = pr.indexOf(' ', pr.length - 56); pr = '…' + pr.slice(cut); }
+      const txt = ex.tok.map(([t, e, r, a]) => {
+        const c = ['th' + bin(e)];
+        if (a > 0) c.push('a');
+        if (r > 0.8) c.push('u');
+        return `<span class="${c.join(' ')}">${esc(t)}</span>`;
+      }).join('');
+      const card = document.createElement('article');
+      card.className = 'ex';
+      card.innerHTML =
+        `<div class="ex-top"><h3>${k} <small>${m.f}</small></h3>` +
+        `<div class="stats"><span class="stat">unsure <b>${m.s[0]}%</b></span><span class="stat">plucks <b>${m.s[1]}</b></span><span class="stat">recall <b>${m.s[2]}%</b></span></div></div>` +
+        `<div class="txt"><span class="pr">${esc(pr)}</span>${txt}</div>` +
+        `<p class="hear"><b>Listen for:</b> ${esc(m.hear)}</p>`;
+      host.appendChild(card);
+    });
+  })();
+
+  /* ---------------- terminal sketch */
+  (function term() {
+    const toks = D.ex.confident.tok.slice(0, 24);
+    const ans = toks.map(([t, e, r, a]) => `<span class="t${bin(e)}${a > 0 ? ' a' : ''}">${esc(t)}</span>`).join('');
+    document.getElementById('term').innerHTML =
+      `<span class="c"># live: type prompts, hear them as they are written</span>\n` +
+      `$ uv run sonify live\n` +
+      `<span class="d">Type a prompt and press Enter (\\n for a newline). Ctrl-C stops the answer, Ctrl-D quits.\n` +
+      `colour = entropy (green sure .. red unsure), bold = surprise accent, underline = recall (reach &gt; 0.8)</span>\n\n` +
+      `&gt; The capital of France is\n` +
+      `<span class="d">The capital of France is</span>${ans}<span class="d"> …</span>\n\n` +
+      `<span class="c"># one prompt, live</span>\n` +
+      `$ uv run sonify "The capital of France is" --live\n\n` +
+      `<span class="c"># offline: render a WAV and a plot</span>\n` +
+      `$ uv run sonify "def fibonacci(n):" --out out/fib.wav --plot\n\n` +
+      `<span class="c"># the six contrast prompts → examples/</span>\n` +
+      `$ uv run sonify examples\n\n` +
+      `<span class="c"># re-render exactly what a live session played</span>\n` +
+      `$ uv run sonify render out/live/&lt;trace&gt;.jsonl --timing played --plot`;
+  })();
+})();
+</script>
+
+</body>
+</html>
