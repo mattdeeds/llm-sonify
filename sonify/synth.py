@@ -21,6 +21,7 @@ Voices
 from __future__ import annotations
 
 import math
+from collections import deque
 
 import numpy as np
 from scipy.signal import lfilter, lfilter_zi
@@ -341,11 +342,13 @@ class Engine:
         self.ending = False  # after the last token: drones and noise fade out
         self.fade = 1.0
         self.fade_tau = float(cfg["master"]["end_fade_s"]) * self.sr
+        self.fadein_tau = 0.05 * self.sr  # live: the next prompt brings them back
 
     # ---------------------------------------------------------- events
-    def token(self, rec: dict, ctrl: dict, is_prompt: bool = False, gain: float = 1.0) -> None:
+    def token(self, rec: dict, ctrl: dict, is_prompt: bool = False, gain: float = 1.0) -> dict:
         """A token onset: new chord notes, maybe an accent. `ctrl` holds this
-        token's (unsmoothed) control values."""
+        token's (unsmoothed) control values. Returns what it played:
+        {"notes": [(midi, amp, pan)], "accent": (midi, level) or None}."""
         cfg, c = self.cfg, self.cfg["chord"]
         self.chord.release()
         pb = cfg["playback"]
@@ -368,10 +371,13 @@ class Engine:
         k = len(ids)
         g = db(c["gain_db"]) * gain
         half = max(1, k // 2)
+        played = {"notes": [], "accent": None}
         for r, (tid, wi) in enumerate(zip(ids, w)):
             # rank 0 at the token's pan, then alternately right/left, widening
             off = spread * ((r + 1) // 2) / half * (1.0 if r % 2 else -1.0)
-            self.chord.add(float(midi_hz(token_note(tid, cfg))), g * wi, pan0 + off)
+            note = token_note(tid, cfg)
+            self.chord.add(float(midi_hz(note)), g * wi, pan0 + off)
+            played["notes"].append((note, float(g * wi), float(pan0 + off)))
 
         acc = float(ctrl.get("accent", 0.0))
         if self.en["accent"] and acc > 0 and (not is_prompt or pb["prompt_accents"]):
@@ -379,12 +385,18 @@ class Engine:
             wave = self._accent_wave(note) * (db(cfg["accent"]["gain_db"]) * acc * gain)
             gl, gr = _pan_gains(pan0)
             self.oneshots.append([0, np.stack([gl * wave, gr * wave])])
+            played["accent"] = (note, acc * gain)
+        return played
 
     def release(self, final: bool = False) -> None:
         """Release the held chord. final=True: the piece is over, so the
         drones and noise fade out too (echo and reverb ring on)."""
         self.chord.release()
         self.ending = self.ending or final
+
+    def resume(self) -> None:
+        """Live mode, a new prompt after an ending: drones and noise fade back in."""
+        self.ending = False
 
     def _accent_wave(self, note: float) -> np.ndarray:
         if note in self.accent_cache:
@@ -464,8 +476,11 @@ class Engine:
         else:
             echo = verb = wet = np.zeros((2, n))
 
-        if self.ending:
-            f1 = self.fade * math.exp(-n / self.fade_tau)
+        if self.ending or self.fade < 1.0:
+            target, tau = (0.0, self.fade_tau) if self.ending else (1.0, self.fadein_tau)
+            f1 = target + (self.fade - target) * math.exp(-n / tau)
+            if not self.ending and f1 > 0.9999:
+                f1 = 1.0
             ramp = np.linspace(self.fade, f1, n, endpoint=False)
             self.fade = f1
             noise = noise * ramp
@@ -482,49 +497,124 @@ class Engine:
 METER_NAMES = ("chord", "noise", "accent", "drones", "echo", "reverb", "out_rms", "out_peak")
 
 
+# ----------------------------------------------------------------- player
+class Player:
+    """The Engine plus a schedule. Token events and control values carry
+    playback times (seconds from the first block); `block()` applies what is
+    due and renders the next block. render_trace schedules a whole trace up
+    front, live mode schedules tokens as they arrive: same code, same sound.
+
+    Timing: a token lands at the start of the block that contains its onset
+    (a 5.3 ms grid); its control values take effect at the exact onset. A
+    release lands on the first block starting at or after its time.
+
+    `controls` names the smoothed controls (every Normalizer output but
+    accent). They all exist from the start at [smoothing].start_value, so
+    nothing jumps when the first token arrives."""
+
+    def __init__(self, cfg: dict, n_bands: int, controls, meter: bool = False, history: bool = False):
+        from .features import ControlTrack, smoothing_for
+
+        self.cfg = cfg
+        self.eng = Engine(cfg, n_bands, meter=meter)
+        self.sr, self.N = self.eng.sr, self.eng.block
+        self.n = 0  # blocks rendered
+        self.events: deque = deque()  # (time, kind, payload), in time order
+        self.y0 = float(cfg["smoothing"].get("start_value", 0.0))
+        self.tracks = {k: ControlTrack(*smoothing_for(k, cfg), y0=self.y0) for k in controls if k != "accent"}
+        self.history: list | None = [] if history else None
+        self.ctrl: dict[str, float] = {}  # smoothed controls at the end of the last block
+        self.on_event = None  # live mode: f(kind, payload) when an event is applied
+
+    @property
+    def t(self) -> float:
+        """Time of the next block to render."""
+        return self.n * self.N / self.sr
+
+    def token(self, at: float, rec: dict, ctrl: dict) -> None:
+        """Schedule a token; `ctrl` is its normalized controls (Normalizer)."""
+        for name, v in ctrl.items():
+            if name != "accent":
+                self.tracks[name].push(at, v)
+        is_prompt = rec["phase"] == "prompt"
+        gain = float(self.cfg["playback"]["prompt_gain"]) if is_prompt else 1.0
+        self.events.append((float(at), "token", (rec, ctrl, is_prompt, gain)))
+
+    def release(self, at: float, final: bool = True) -> None:
+        self.events.append((float(at), "release", final))
+
+    def resume(self, at: float) -> None:
+        self.events.append((float(at), "resume", None))
+
+    def stop(self, at: float) -> None:
+        """Drop everything scheduled at or after `at` (live mode: Ctrl-C)."""
+        while self.events and self.events[-1][0] >= at:
+            self.events.pop()
+        for tr in self.tracks.values():
+            tr.clear(after=at)
+
+    def block(self) -> np.ndarray:
+        t0, t1 = self.n * self.N / self.sr, (self.n + 1) * self.N / self.sr
+        while self.events:
+            at, kind, p = self.events[0]
+            if (at > t0) if kind == "release" else (at >= t1):
+                break
+            self.events.popleft()
+            if kind == "token":
+                played = self.eng.token(*p)
+                if self.on_event:
+                    self.on_event("token", (p[0], p[1], played))
+            elif kind == "release":
+                self.eng.release(final=p)
+                if self.on_event:
+                    self.on_event("release", p)
+            else:
+                self.eng.resume()
+        c0 = {k: tr(t0) for k, tr in self.tracks.items()}
+        c1 = {k: tr(t1) for k, tr in self.tracks.items()}
+        if self.history is not None:
+            self.history.append(c0)
+        self.ctrl = c1
+        self.n += 1
+        return self.eng.process(self.N, {k: (c0[k], c1[k]) for k in c0})
+
+    def history_arrays(self) -> dict[str, np.ndarray]:
+        """Smoothed controls at every block edge (needs history=True)."""
+        rows = self.history + [self.ctrl]
+        return {k: np.array([r[k] for r in rows]) for k in self.tracks}
+
+
 # ---------------------------------------------------------------- offline
 def render_trace(trace: dict, cfg: dict, cal=None, mode: str = "clock", meter: bool = True) -> tuple[np.ndarray, dict]:
     """Trace -> (audio [N, 2] float, info). info holds the per-token normalized
-    controls, onsets, block times and the smoothed controls at block edges."""
+    controls, onsets, block times and the smoothed controls at block edges.
+    mode: the timing, see features.token_onsets (clock, real, played)."""
     from .bands import layer_bands
-    from .features import Calibration, Normalizer, control_tracks, token_onsets
+    from .features import Calibration, Normalizer, playback_rate, token_onsets
 
     h, recs = trace["header"], trace["records"]
     cal = cal or Calibration.load(h["model"])
     n_bands = len(layer_bands(cfg, h["n_layers"]))
     norm = Normalizer(cal, cfg, h["n_layers"])(recs, h)
     onsets = token_onsets(recs, cfg, mode)
-    tracks = control_tracks(norm, onsets, cfg)
-    pc = cfg["playback"]
-    rate = float(pc["bpm"]) / 60 * float(pc["tokens_per_beat"]) if pc["bpm"] else float(pc["tokens_per_sec"])
-    last = float(np.nanmax(onsets))
-    end_notes = last + 1.0 / rate
-    eng = Engine(cfg, n_bands, meter=meter)
-    sr, N = eng.sr, eng.block
-    total = end_notes + float(pc["tail_s"])
-    n_blocks = int(math.ceil(total * sr / N))
-    tb = np.arange(n_blocks + 1) * N / sr
-    C = {k: tr(tb) for k, tr in tracks.items()}
-    order = [i for i in np.argsort(onsets, kind="stable") if np.isfinite(onsets[i])]
-    out = np.zeros((n_blocks * N, 2))
-    ptr, released = 0, False
-    for b in range(n_blocks):
-        t1 = tb[b + 1]
-        while ptr < len(order) and onsets[order[ptr]] < t1:
-            i = order[ptr]
-            is_prompt = recs[i]["phase"] == "prompt"
-            eng.token(recs[i], {k: v[i] for k, v in norm.items()}, is_prompt,
-                      float(pc["prompt_gain"]) if is_prompt else 1.0)
-            ptr += 1
-        if not released and ptr == len(order) and tb[b] >= end_notes:
-            eng.release(final=True)
-            released = True
-        out[b * N:(b + 1) * N] = eng.process(N, {k: (v[b], v[b + 1]) for k, v in C.items()})
+    pl = Player(cfg, n_bands, norm.keys(), meter=meter, history=True)
+    for i in np.argsort(onsets, kind="stable"):
+        if np.isfinite(onsets[i]):
+            pl.token(onsets[i], recs[i], {k: v[i] for k, v in norm.items()})
+    end_notes = float(np.nanmax(onsets)) + 1.0 / playback_rate(cfg)
+    if mode == "played":  # when live mode released the last chord
+        end_notes = float(((trace.get("end") or {}).get("play") or {}).get("release", end_notes))
+    pl.release(end_notes, final=True)
+    sr, N = pl.sr, pl.N
+    n_blocks = int(math.ceil((end_notes + float(cfg["playback"]["tail_s"])) * sr / N))
+    out = np.concatenate([pl.block() for _ in range(n_blocks)])
     fade = min(len(out), int(0.05 * sr))  # last 50 ms: never end on a step
     out[-fade:] *= np.linspace(1.0, 0.0, fade)[:, None]
-    info = {"norm": norm, "onsets": onsets, "block_t": tb, "controls": C, "sr": sr,
+    eng = pl.eng
+    info = {"norm": norm, "onsets": onsets, "block_t": np.arange(n_blocks + 1) * N / sr,
+            "controls": pl.history_arrays(), "sr": sr,
             "meters": np.array(eng.meters) if meter else None, "limiter_min_gain": eng.limiter.min_gain,
-            "limiter_clipped": eng.limiter.clipped, "prompt_accents": bool(pc["prompt_accents"])}
+            "limiter_clipped": eng.limiter.clipped, "prompt_accents": bool(cfg["playback"]["prompt_accents"])}
     return out, info
 
 

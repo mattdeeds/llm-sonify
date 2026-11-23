@@ -103,11 +103,49 @@ Findings:
   ceiling is now -1.5 (worst true peak -1.16 over 12 renders).
 - Offline renders run at ~7x real time on the M3 Pro.
 
+## Live (phase 5)
+
+`sonify live` / `sonify "prompt" --live`. The model runs in a spawned child
+process and streams records over a queue; the main process normalizes each
+record, gives it a playback time and schedules it on a `Player` (synth.py:
+the Engine plus timed events and streaming control tracks). The sounddevice
+callback renders blocks; a dispatcher thread sends OSC and prints tokens at
+each block's DAC time. render_trace now drives the same Player.
+
+Verified (2026-11-23, Scarlett 4i4 out 1/2 recorded on loopback inputs 5/6):
+- Offline renders are bit-identical before and after the Player refactor
+  (all six contrast prompts).
+- The live output equals `render_trace(trace, mode="played")` sample for
+  sample (France, recall, French at real pace).
+- The loopback matches what was sent at -78 to -86 dB residual (median per
+  100 ms) with unity gain; the only mismatches are the 150 ms master fade-in.
+  No dropouts.
+- OSC: every played token arrives in order, within +-18 ms of its t_play.
+- Audio callback load (1024-frame callbacks, 86 ms latency): mean 20-35%,
+  worst 47-122% in clock pace; 0 underflows. Generation runs at 19-23
+  tokens/s in the child while playing (26 alone).
+
+Gotchas found:
+- The trace header stored `torch.__version__`, a `TorchVersion` (str
+  subclass). Unpickling it in the parent imported torch: a 0.8 s GIL stall
+  that dropped audio on the first prompt. Now `str()`.
+- The first forward with KV cache and attention weights takes ~1 s and loads
+  all cores; the worker warms up with a 2-token run before "ready".
+- The cyclic GC: `gc.freeze()` after setup in both processes, GC off during
+  a prompt, freeze (not collect) after it. A full collection after a prompt
+  stalled the callback 80 ms, mid-tail.
+- Control tracks must exist from t=0: the Engine's defaults (band 0.5) made
+  the drones louder before the first token, then jump.
+- `spawn` re-imports the main module: module-level code in a script that
+  starts live mode must sit under `if __name__ == "__main__"`.
+- PortAudio reported no underflow for a 95 ms callback that did drop audio;
+  the loopback is the real check.
+
 ## Phases
 
 1. Environment + plan. Done 2026-11-20.
 2. Capture + per-token table + sanity checks. Done 2026-11-21.
 3. Calibration and normalization. Done 2026-11-21.
 4. Offline render of the contrast prompts, plots, listening notes. Done 2026-11-21.
-5. Live mode (sounddevice + OSC).
+5. Live mode (sounddevice + OSC). Done 2026-11-23.
 6. Stretch, only when asked: SAE feature motifs; weights as wavetables.

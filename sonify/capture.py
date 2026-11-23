@@ -245,10 +245,12 @@ class Capturer:
     @torch.no_grad()
     def run(self, prompt: str, max_new_tokens: int | None = None,
             on_record: Callable[[dict], None] | None = None,
-            include_prompt: bool = True) -> dict:
+            include_prompt: bool = True,
+            on_header: Callable[[dict], None] | None = None) -> dict:
         """Capture one prompt. Returns {"header", "records", "end"}.
 
-        on_record is called with each record as soon as it exists (live mode).
+        Live mode: on_header gets the header before the prefill, on_record
+        each record as soon as it exists.
         """
         import transformers
 
@@ -269,10 +271,12 @@ class Capturer:
             "massive_dims": self.massive_dims,
             "capture": dict(cc),
             "device": self.device,
-            "versions": {"torch": torch.__version__, "transformers": transformers.__version__},
+            "versions": {"torch": str(torch.__version__), "transformers": str(transformers.__version__)},
             "created": time.strftime("%Y-%m-%dT%H:%M:%S"),
         }
         records: list[dict] = []
+        if on_header:
+            on_header(dict(header))
 
         def emit(rec):
             rec["i"] = len(records)

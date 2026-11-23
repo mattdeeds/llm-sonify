@@ -10,14 +10,18 @@ Three stages:
 2. `Normalizer`: maps each pre-signal through its calibration CDF, so 0.5 is
    "typical text" and 0/1 are the calibration extremes. Mid-rank CDF, so ties
    (attn_far is often exactly 0) land in the middle of their step.
-3. `ControlTrack`: places per-token values on the playback clock and smooths
-   them with separate attack and release times (an asymmetric one-pole,
-   evaluated in closed form so it is exact at any control rate).
+3. `ControlTrack`: per-token values stamped with playback times, smoothed
+   with separate attack and release times (an asymmetric one-pole, evaluated
+   in closed form so it is exact at any control rate). It streams: values
+   are pushed in time order and read at non-decreasing times, so offline
+   rendering and live playback share it (synth.Player).
 """
 from __future__ import annotations
 
 import json
-from dataclasses import dataclass
+import math
+from collections import deque
+from dataclasses import dataclass, field
 from pathlib import Path
 
 import numpy as np
@@ -45,6 +49,7 @@ class Calibration:
     """Per-token feature arrays from the calibration run, plus derived stats."""
     data: dict[str, np.ndarray]
     meta: dict
+    _cache: dict = field(default_factory=dict, repr=False)  # live mode normalizes token by token
 
     @classmethod
     def load(cls, model_id: str, directory: Path = DEFAULT_CALIBRATION) -> "Calibration":
@@ -59,6 +64,11 @@ class Calibration:
 
     def layer_stats(self, key: str) -> tuple[np.ndarray, np.ndarray]:
         """Per-layer median and IQR (IQR floored so a flat layer can't blow up)."""
+        if ("stats", key) not in self._cache:
+            self._cache[("stats", key)] = self._layer_stats(key)
+        return self._cache[("stats", key)]
+
+    def _layer_stats(self, key: str) -> tuple[np.ndarray, np.ndarray]:
         a = self.data[key]
         med = np.median(a, 0)
         q25, q75 = np.percentile(a, [25, 75], axis=0)
@@ -69,6 +79,11 @@ class Calibration:
         """Per layer, log1p(reach) ~ a + b * log1p(pos): a robust line fit
         (least squares, then refit without points beyond 3 MAD). Returns
         a, b and the IQR of the residuals."""
+        if ("trend", key) not in self._cache:
+            self._cache[("trend", key)] = self._reach_trend(key)
+        return self._cache[("trend", key)]
+
+    def _reach_trend(self, key: str) -> tuple[np.ndarray, np.ndarray, np.ndarray]:
         y_all = np.log1p(self.data[key])  # [N, L]
         x = np.log1p(self.data["pos"])
         L = y_all.shape[1]
@@ -158,16 +173,26 @@ class Normalizer:
 
 
 # ------------------------------------------------------------- the clock
+def playback_rate(cfg: dict) -> float:
+    """Generated tokens per second on the playback clock."""
+    pc = cfg["playback"]
+    return float(pc["bpm"]) / 60.0 * float(pc["tokens_per_beat"]) if pc["bpm"] else float(pc["tokens_per_sec"])
+
+
 def token_onsets(records: list[dict], cfg: dict, mode: str = "clock") -> np.ndarray:
     """Onset time in seconds of each record on the playback timeline.
 
     clock: prompt tokens share a `sweep_s` intro (or are skipped: onset NaN),
-    generated tokens follow at the playback rate. real: the capture timestamps.
+    generated tokens follow at the playback rate. real: the capture
+    timestamps. played: the times live mode played them at (`t_play`).
     """
     pc = cfg["playback"]
     if mode == "real":
         return np.array([r["t"] for r in records], float)
-    rate = float(pc["bpm"]) / 60.0 * float(pc["tokens_per_beat"]) if pc["bpm"] else float(pc["tokens_per_sec"])
+    if mode == "played":
+        return np.array([r.get("t_play", np.nan) for r in records], float)
+    if mode != "clock":
+        raise ValueError(f"timing must be clock, real or played, not {mode!r}")
     n_prompt = sum(r["phase"] == "prompt" for r in records)
     t = np.full(len(records), np.nan)
     start = 0.0
@@ -177,7 +202,7 @@ def token_onsets(records: list[dict], cfg: dict, mode: str = "clock") -> np.ndar
     elif pc["prompt"] != "skip":
         raise ValueError(f"[playback].prompt must be sweep or skip, not {pc['prompt']!r}")
     n_gen = len(records) - n_prompt
-    t[n_prompt:] = start + np.arange(n_gen) / rate
+    t[n_prompt:] = start + np.arange(n_gen) / playback_rate(cfg)
     return t
 
 
@@ -191,50 +216,43 @@ def smoothing_for(name: str, cfg: dict) -> tuple[float, float]:
 
 
 class ControlTrack:
-    """A step function (value v[k] from onset t[k]) through an asymmetric
+    """A step function (value v[k] from time t[k]) through an asymmetric
     one-pole: rises with time constant `attack`, falls with `release`.
 
     Within one step the target is constant, so the filter output is exactly
     y = v + (y0 - v) * exp(-dt / tau), with tau fixed for the whole step
     (the output approaches the target without crossing it). That makes
     evaluation exact at any time resolution, offline or block by block.
+
+    Streaming: `push` steps in time order (they may lie in the future) and
+    read with `track(t)` at non-decreasing t. Before the first step it reads y0.
     """
 
-    def __init__(self, onsets: np.ndarray, values: np.ndarray, attack: float, release: float, y0: float = 0.0):
-        ok = np.isfinite(onsets)
-        self.t = np.asarray(onsets, float)[ok]
-        self.v = np.asarray(values, float)[ok]
+    def __init__(self, attack: float, release: float, y0: float = 0.0):
         self.attack, self.release = max(attack, 1e-4), max(release, 1e-4)
-        # Output at each onset, by stepping through the segments once.
-        self.y_at = np.empty(len(self.t))
-        y = y0
-        for k in range(len(self.t)):
-            if k:
-                y = self._seg(y, self.v[k - 1], self.t[k] - self.t[k - 1])
-            self.y_at[k] = y
-        self.y0 = y0
+        self.pending: deque[tuple[float, float]] = deque()
+        self.t: float | None = None   # start of the current step
+        self.v = 0.0                  # its target
+        self.y = self.y0 = float(y0)  # output at self.t
 
-    def _seg(self, y0, v, dt):
-        tau = np.where(v > y0, self.attack, self.release)
-        return v + (y0 - v) * np.exp(-dt / tau)
+    def push(self, t: float, v: float) -> None:
+        self.pending.append((float(t), float(v)))
 
-    def __call__(self, times: np.ndarray) -> np.ndarray:
-        times = np.asarray(times, float)
-        k = np.searchsorted(self.t, times, "right") - 1
-        out = np.full(times.shape, self.y0, float)
-        on = k >= 0
-        kk = k[on]
-        out[on] = self._seg(self.y_at[kk], self.v[kk], times[on] - self.t[kk])
-        return out
+    def clear(self, after: float = -math.inf) -> None:
+        """Drop pending steps at or after `after` (live mode: stop)."""
+        while self.pending and self.pending[-1][0] >= after:
+            self.pending.pop()
 
+    def _seg(self, y0: float, v: float, dt: float) -> float:
+        tau = self.attack if v > y0 else self.release
+        return v + (y0 - v) * math.exp(-dt / tau)
 
-def control_tracks(norm: dict[str, np.ndarray], onsets: np.ndarray, cfg: dict) -> dict[str, ControlTrack]:
-    """Smoothed tracks for every continuous control. `accent` is an event,
-    not a track: the synth triggers it at the token onset."""
-    tracks = {}
-    for name, v in norm.items():
-        if name == "accent":
-            continue
-        a, r = smoothing_for(name, cfg)
-        tracks[name] = ControlTrack(onsets, v, a, r, y0=float(cfg["smoothing"].get("start_value", 0.0)))
-    return tracks
+    def __call__(self, t: float) -> float:
+        while self.pending and self.pending[0][0] <= t:
+            tk, vk = self.pending.popleft()
+            if self.t is not None:
+                self.y = self._seg(self.y, self.v, tk - self.t)
+            self.t, self.v = tk, vk
+        if self.t is None:
+            return self.y0
+        return self._seg(self.y, self.v, t - self.t)

@@ -2,10 +2,11 @@
 
     sonify "prompt" --out out.wav          capture, then render offline
     sonify "prompt" --live                 generate and play at once
+    sonify live                            type prompts, hear them (model stays loaded)
     sonify capture "prompt" [--table]      capture only, write a trace
     sonify calibrate                       run the calibration prompts
     sonify features trace.jsonl            print a trace's normalized controls
-    sonify render trace.jsonl [--plot]     render a saved trace
+    sonify render trace.jsonl [--plot]     render a saved trace (--timing played: as heard live)
     sonify examples [names] [--sample]     render the contrast prompts into examples/
 """
 from __future__ import annotations
@@ -35,6 +36,30 @@ def _common(p: argparse.ArgumentParser) -> None:
     p.add_argument("--sample", action="store_true", help="sample instead of greedy")
     p.add_argument("--seed", type=int, default=None)
     p.add_argument("--chat", action="store_true", help="wrap the prompt in the chat template")
+
+
+def _live_flags(p: argparse.ArgumentParser) -> None:
+    p.add_argument("--pace", choices=["clock", "real"], default=None,
+                   help="live: play at tokens/s (clock) or as generated (real)")
+    p.add_argument("--audio-device", default=None, help="live: output device name substring or index")
+    p.add_argument("--osc", default=None, help="live: send OSC to HOST:PORT")
+    p.add_argument("--no-osc", action="store_true", help="live: no OSC")
+    p.add_argument("--no-color", action="store_true", help="live: plain token text")
+
+
+def _apply_live_flags(cfg: dict, args) -> None:
+    lc = cfg["live"]
+    if args.pace:
+        lc["pace"] = args.pace
+    if args.audio_device is not None:
+        lc["audio_device"] = args.audio_device
+    if args.osc:
+        host, _, port = args.osc.rpartition(":")
+        lc["osc"]["host"], lc["osc"]["port"], lc["osc"]["enabled"] = host or "127.0.0.1", int(port), True
+    if args.no_osc:
+        lc["osc"]["enabled"] = False
+    if args.no_color:
+        lc["color"] = False
 
 
 def _cfg(args) -> dict:
@@ -193,11 +218,11 @@ def cmd_features(argv: list[str]) -> int:
     return 0
 
 
-def _render_and_save(trace: dict, cfg: dict, out: Path, plot: bool) -> None:
+def _render_and_save(trace: dict, cfg: dict, out: Path, plot: bool, timing: str = "clock") -> None:
     from .examples import measure
     from .synth import render_trace, write_wav
 
-    audio, info = render_trace(trace, cfg)
+    audio, info = render_trace(trace, cfg, mode=timing)
     out.parent.mkdir(parents=True, exist_ok=True)
     write_wav(out, audio, info["sr"])
     m = measure(trace, audio, info)
@@ -219,12 +244,15 @@ def cmd_render(argv: list[str]) -> int:
     p.add_argument("--plot", action="store_true", help="also write a PNG next to the WAV")
     p.add_argument("--mapping", default=None)
     p.add_argument("--tokens-per-sec", type=float, default=None)
+    p.add_argument("--timing", choices=["clock", "real", "played"], default="clock",
+                   help="clock: [playback] rate; real: generation timestamps; played: as live mode played it")
     args = p.parse_args(argv)
     cfg = config.load(args.mapping)
     if args.tokens_per_sec:
         cfg["playback"]["tokens_per_sec"], cfg["playback"]["bpm"] = args.tokens_per_sec, 0
     tr = load_trace(args.trace)
-    _render_and_save(tr, cfg, Path(args.out) if args.out else Path(args.trace).with_suffix(".wav"), args.plot)
+    out = Path(args.out) if args.out else Path(args.trace).with_suffix(".wav")
+    _render_and_save(tr, cfg, out, args.plot, args.timing)
     return 0
 
 
@@ -251,15 +279,17 @@ def cmd_default(argv: list[str]) -> int:
     p.add_argument("prompt")
     p.add_argument("--out", default=None, help="WAV path (default out/<prompt>.wav)")
     p.add_argument("--plot", action="store_true", help="also write a PNG next to the WAV")
-    p.add_argument("--live", action="store_true", help="play while generating")
+    p.add_argument("--live", action="store_true", help="play while generating (--out records what played)")
     p.add_argument("--tokens-per-sec", type=float, default=None)
     _common(p)
+    _live_flags(p)
     args = p.parse_args(argv)
     cfg = _cfg(args)
     if args.tokens_per_sec:
         cfg["playback"]["tokens_per_sec"], cfg["playback"]["bpm"] = args.tokens_per_sec, 0
     if args.live:
         from . import live
+        _apply_live_flags(cfg, args)
         return live.main(cfg, args)
     out = Path(args.out) if args.out else config.PROJECT_DIR / "out" / f"{_slug(args.prompt)}.wav"
     trace = Capturer(cfg).run(args.prompt)
@@ -269,8 +299,27 @@ def cmd_default(argv: list[str]) -> int:
     return 0
 
 
+def cmd_live(argv: list[str]) -> int:
+    from . import live
+
+    p = argparse.ArgumentParser(prog="sonify live", description="Generate and play live. With a prompt: play it "
+                                "and exit. Without: type prompts one after another; the model stays loaded.")
+    p.add_argument("prompt", nargs="?", default=None)
+    p.add_argument("--out", default=None, help="record what plays to this WAV (the whole session without a prompt)")
+    p.add_argument("--plot", action="store_true", help="with a prompt: plot it (re-rendered as played)")
+    p.add_argument("--tokens-per-sec", type=float, default=None)
+    _common(p)
+    _live_flags(p)
+    args = p.parse_args(argv)
+    cfg = _cfg(args)
+    if args.tokens_per_sec:
+        cfg["playback"]["tokens_per_sec"], cfg["playback"]["bpm"] = args.tokens_per_sec, 0
+    _apply_live_flags(cfg, args)
+    return live.main(cfg, args) if args.prompt else live.repl(cfg, args)
+
+
 COMMANDS = {"capture": cmd_capture, "calibrate": cmd_calibrate, "features": cmd_features,
-            "render": cmd_render, "examples": cmd_examples}
+            "render": cmd_render, "examples": cmd_examples, "live": cmd_live}
 
 
 def main(argv: list[str] | None = None) -> int:

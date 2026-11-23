@@ -20,6 +20,8 @@ downloaded on first use. It runs on the CPU, which is faster than MPS here
 ## Run
 
 ```sh
+uv run sonify live                     # type prompts, hear them as they are generated
+uv run sonify "The capital of France is" --live                       # one prompt, live
 uv run sonify "The capital of France is" --out out/france.wav --plot   # capture + render + PNG
 uv run sonify examples                 # the six contrast prompts -> examples/
 uv run sonify examples --sample        # the same, sampled (T=0.8, seed 0) -> examples/sampled/
@@ -31,6 +33,9 @@ uv run sonify calibrate                # rebuild calibration/ (~2.5 min)
 
 Useful flags: `--mapping my.toml` (only the keys you change), `--model`,
 `--max-new-tokens`, `--sample`, `--seed`, `--chat`, `--tokens-per-sec`.
+Live only: `--audio-device Scarlett` (name substring or index, see
+`uv run python -m sounddevice`), `--pace real`, `--osc host:port`, `--no-osc`,
+`--out` (records what plays).
 Every sound parameter is in [`mapping.toml`](mapping.toml); `[enable]` turns
 single mappings off so you can hear the others alone.
 
@@ -64,6 +69,41 @@ spectrogram. `examples/summary.md` has the numbers.
 | `french.wav` | "English: ... French:" | Stereo jump and a rough burst at the switch into French, at each "Answer:", and at the switch to code; very clean while it repeats its own French. |
 | `loop.wav` | "Row, row, row your boat... Merrily, merrily," | Stuck on ", merrily": a four-note ostinato, almost no noise, stereo frozen, echo building to full. |
 
+## Live mode
+
+`sonify live` loads the model once (about 6 s), then plays each prompt you
+type. Tokens print as their sound reaches the speakers: colour is entropy
+(green sure, red unsure), bold is a surprisal accent, underline is recall
+(reach above 0.8); the prompt itself prints dim during the intro sweep.
+Ctrl-C stops the current answer (the echo rings out), Ctrl-C twice or Ctrl-D
+quits. Type `\n` for a newline in a prompt.
+
+Pacing (`[live].pace`):
+- `clock` (default) sounds like the offline renders: the prompt sweep, then
+  4 tokens/s. Generation runs at ~20 tokens/s and queues ahead; if it ever
+  falls behind, the clock waits for the next token rather than bunching up.
+- `real` plays each token as soon as it is generated: a fast flurry, the
+  model's own tempo.
+
+Each prompt's trace goes to `out/live/` with the time each token played, so
+`sonify render out/live/<trace>.jsonl --timing played --plot` gives the
+plot and a re-render of exactly what you heard (same samples, checked).
+
+### OSC
+
+Live mode sends OSC (UDP, `127.0.0.1:9000` by default, `[live.osc]`), each
+message timed to when its sound is heard (within about 15 ms). Use it to
+drive VCV Rack, SuperCollider or anything else alongside the built-in synth.
+
+| Address | Arguments | When |
+|---|---|---|
+| `/sonify/start` | prompt (s) | a prompt is sent |
+| `/sonify/token` | index (i), text (s), is_prompt (i), note (f, MIDI), p (f), entropy, surprisal, accent, drift, reach (f, 0-1) | each token, as its chord starts |
+| `/sonify/chord` | note, level, note, level, ... (f) | each token: the notes the synth plays, top candidate first |
+| `/sonify/accent` | level (f), note (f, MIDI) | a surprisal accent |
+| `/sonify/ctl/<name>` | value (f, 0-1) | ~47 Hz: the smoothed controls the synth uses. `entropy`, `surprisal`, `drift`, `band0`-`band3`, `reach`, `reach0`-`reach3`, `reach_abs`, `far`, `attn_ent0`-`attn_ent3` |
+| `/sonify/end` | stop reason (s) | the answer ends |
+
 ## How it works
 
 ```
@@ -71,14 +111,19 @@ capture.py   model -> trace JSONL (one record per token: entropy, surprisal, top
              per-layer update norms, attention reach/far/entropy/sink, drift)
 calibrate.py 22 varied prompts x (greedy, sampled) -> calibration/<model>.npz
 features.py  trace + calibration -> controls in [0, 1] -> smoothed tracks
-synth.py     block-based numpy synth (chord, noise, pluck, drones, delay, FDN reverb, limiter)
+synth.py     block-based numpy synth (chord, noise, pluck, drones, delay, FDN reverb, limiter),
+             and the Player: the synth plus a schedule of timed token events and controls
+live.py      generation process -> normalize -> schedule on the Player -> sounddevice + OSC
 plot.py      PNG: controls + token text + bus levels + spectrogram
 examples.py  the contrast set and its measurements
 cli.py       sonify ...
 ```
 
-Generation and playback are decoupled: capture records a trace, then the
-renderer places tokens on a playback clock (`[playback]`: tokens/s or BPM).
+Generation and playback are decoupled: each token gets a time on a playback
+clock (`[playback]`: tokens/s or BPM) and the Player renders whatever is due,
+block by block. Offline, the whole trace is scheduled up front; live, tokens
+are scheduled as the generation process sends them. Both run the same code,
+so a live session and its offline re-render are the same samples.
 
 Design notes, decisions and the gotchas found on the way (post-norm hidden
 states, the attention sink, massive-activation dimensions, reach growing with
