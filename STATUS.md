@@ -12,9 +12,14 @@ they are generated (sounddevice + OSC out), `sonify "prompt" --out x.wav`
 renders offline, and `sonify examples` renders the six contrast prompts to
 examples/ (WAVs regenerate, not committed). The README has the mapping, a
 listening guide and the OSC addresses; docs/infographic.html is a one-page
-visual explainer.
+visual explainer. Now adding a second, musical style (`--style ambient`,
+ambient.toml) in four phases; phase 1 (melody, timbre, synced echo over a held
+chord) is done. The readout sound stays the default.
 
 ## Next
+- [ ] Listen to examples/ambient/ against examples/ (ambient phase 1) #hands
+- [ ] Ambient phase 2: harmony from drift, candidate halo, entropy as tension
+- [ ] Ambient phases 3-4: phrasing and recall imitation; live mode, OSC, docs
 - [ ] Stretch goals (SAE feature motifs; weights as wavetables) only if asked
 
 ## Milestones

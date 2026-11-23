@@ -103,6 +103,7 @@ echo = true                     # attention reach -> delay/reverb
 drift = true                    # drift -> stereo jumps + drone beating
 
 [synth]
+engine = "readout"              # "readout" (this file) or "ambient" (ambient.toml, --style ambient)
 sample_rate = 48000
 block = 256                     # token onsets land on block starts (5.3 ms grid)
 seed = 1

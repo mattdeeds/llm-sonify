@@ -8,6 +8,9 @@
     sonify features trace.jsonl            print a trace's normalized controls
     sonify render trace.jsonl [--plot]     render a saved trace (--timing played: as heard live)
     sonify examples [names] [--sample]     render the contrast prompts into examples/
+
+    --style ambient (any command that makes sound): the musical engine and
+    ambient.toml instead of the readout sound.
 """
 from __future__ import annotations
 
@@ -28,8 +31,14 @@ def _slug(text: str, n: int = 40) -> str:
     return s[:n] or "prompt"
 
 
+def _style(p: argparse.ArgumentParser) -> None:
+    p.add_argument("--style", choices=list(config.STYLES), default=None,
+                   help="readout (default): hear each signal; ambient: the same signals, musical (ambient.toml)")
+
+
 def _common(p: argparse.ArgumentParser) -> None:
     p.add_argument("--mapping", default=None, help="TOML file overriding mapping.toml")
+    _style(p)
     p.add_argument("--model", default=None, help="HF model id (overrides [model].id)")
     p.add_argument("--device", default=None, help="cpu or mps")
     p.add_argument("--max-new-tokens", type=int, default=None)
@@ -63,7 +72,7 @@ def _apply_live_flags(cfg: dict, args) -> None:
 
 
 def _cfg(args) -> dict:
-    cfg = config.load(args.mapping)
+    cfg = config.load(args.mapping, args.style)
     if args.model:
         cfg["model"]["id"] = args.model
     if args.device:
@@ -246,8 +255,9 @@ def cmd_render(argv: list[str]) -> int:
     p.add_argument("--tokens-per-sec", type=float, default=None)
     p.add_argument("--timing", choices=["clock", "real", "played"], default="clock",
                    help="clock: [playback] rate; real: generation timestamps; played: as live mode played it")
+    _style(p)
     args = p.parse_args(argv)
-    cfg = config.load(args.mapping)
+    cfg = config.load(args.mapping, args.style)
     if args.tokens_per_sec:
         cfg["playback"]["tokens_per_sec"], cfg["playback"]["bpm"] = args.tokens_per_sec, 0
     tr = load_trace(args.trace)
@@ -261,12 +271,16 @@ def cmd_examples(argv: list[str]) -> int:
 
     p = argparse.ArgumentParser(prog="sonify examples", description="Render the contrast prompts")
     p.add_argument("names", nargs="*", help=f"subset of {list(examples.CONTRAST)}")
-    p.add_argument("--out-dir", default=None, help="default examples/ (examples/sampled/ with --sample)")
+    p.add_argument("--out-dir", default=None, help="default examples/ (examples/sampled/ with --sample; "
+                   "another style: an <style>/ subdirectory)")
     _common(p)
     args = p.parse_args(argv)
     cfg = _cfg(args)
-    out = Path(args.out_dir) if args.out_dir else config.PROJECT_DIR / "examples" / ("sampled" if args.sample else "")
-    examples.run(cfg, out, args.names or None)
+    base = config.PROJECT_DIR / "examples" / ("sampled" if args.sample else "")
+    restyled = args.style not in (None, "readout")
+    out = Path(args.out_dir) if args.out_dir else (base / args.style if restyled else base)
+    # Another style re-renders the readout's saved traces (capturing only what's missing).
+    examples.run(cfg, out, args.names or None, traces=base if restyled else None)
     print(f"\n{(out / 'summary.md').read_text()}")
     return 0
 

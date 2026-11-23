@@ -296,7 +296,8 @@ class Live:
             return
         p = self.prefix
         self.osc.send_message(f"{p}/token", [
-            int(rec["i"]), rec["text"], int(rec["phase"] == "prompt"), float(token_note(rec["id"], self.cfg)),
+            int(rec["i"]), rec["text"], int(rec["phase"] == "prompt"),
+            float(played["melody"] if played.get("melody") is not None else token_note(rec["id"], self.cfg)),
             float(rec["p"]), float(ctrl["entropy"]), float(ctrl["surprisal"]), float(ctrl["accent"]),
             float(ctrl["drift"]), float(ctrl.get("reach", 0.0))])
         self.osc.send_message(f"{p}/chord", [float(x) for note, amp, _ in played["notes"] for x in (note, amp)])

@@ -320,6 +320,8 @@ class Limiter:
 
 # ----------------------------------------------------------------- engine
 class Engine:
+    meter_names = ("chord", "noise", "accent", "drones", "echo", "reverb", "out_rms", "out_peak")
+
     def __init__(self, cfg: dict, n_bands: int, sr: int | None = None, block: int | None = None, meter: bool = False):
         self.cfg = cfg
         self.sr = int(sr or cfg["synth"]["sample_rate"])
@@ -348,7 +350,8 @@ class Engine:
     def token(self, rec: dict, ctrl: dict, is_prompt: bool = False, gain: float = 1.0) -> dict:
         """A token onset: new chord notes, maybe an accent. `ctrl` holds this
         token's (unsmoothed) control values. Returns what it played:
-        {"notes": [(midi, amp, pan)], "accent": (midi, level) or None}."""
+        {"notes": [(midi, amp, pan)], "accent": (midi, level) or None,
+        "melody": the chosen token's note}."""
         cfg, c = self.cfg, self.cfg["chord"]
         self.chord.release()
         pb = cfg["playback"]
@@ -371,7 +374,7 @@ class Engine:
         k = len(ids)
         g = db(c["gain_db"]) * gain
         half = max(1, k // 2)
-        played = {"notes": [], "accent": None}
+        played = {"notes": [], "accent": None, "melody": token_note(rec["id"], cfg)}
         for r, (tid, wi) in enumerate(zip(ids, w)):
             # rank 0 at the token's pan, then alternately right/left, widening
             off = spread * ((r + 1) // 2) / half * (1.0 if r % 2 else -1.0)
@@ -494,7 +497,18 @@ class Engine:
         return out.T  # [n, 2]
 
 
-METER_NAMES = ("chord", "noise", "accent", "drones", "echo", "reverb", "out_rms", "out_peak")
+METER_NAMES = Engine.meter_names
+
+
+def make_engine(cfg: dict, n_bands: int, meter: bool = False):
+    """The engine [synth].engine names: "readout" (Engine) or "ambient"."""
+    kind = cfg["synth"].get("engine", "readout")
+    if kind == "readout":
+        return Engine(cfg, n_bands, meter=meter)
+    if kind == "ambient":
+        from .ambient import AmbientEngine
+        return AmbientEngine(cfg, n_bands, meter=meter)
+    raise ValueError(f"[synth].engine must be readout or ambient, not {kind!r}")
 
 
 # ----------------------------------------------------------------- player
@@ -516,7 +530,7 @@ class Player:
         from .features import ControlTrack, smoothing_for
 
         self.cfg = cfg
-        self.eng = Engine(cfg, n_bands, meter=meter)
+        self.eng = make_engine(cfg, n_bands, meter=meter)
         self.sr, self.N = self.eng.sr, self.eng.block
         self.n = 0  # blocks rendered
         self.events: deque = deque()  # (time, kind, payload), in time order
@@ -598,6 +612,9 @@ def render_trace(trace: dict, cfg: dict, cal=None, mode: str = "clock", meter: b
     norm = Normalizer(cal, cfg, h["n_layers"])(recs, h)
     onsets = token_onsets(recs, cfg, mode)
     pl = Player(cfg, n_bands, norm.keys(), meter=meter, history=True)
+    where = {id(r): j for j, r in enumerate(recs)}
+    played: list[tuple[int, dict]] = []  # (record index, what the engine played), in play order
+    pl.on_event = lambda kind, p: played.append((where[id(p[0])], p[2])) if kind == "token" else None
     for i in np.argsort(onsets, kind="stable"):
         if np.isfinite(onsets[i]):
             pl.token(onsets[i], recs[i], {k: v[i] for k, v in norm.items()})
@@ -613,7 +630,8 @@ def render_trace(trace: dict, cfg: dict, cal=None, mode: str = "clock", meter: b
     eng = pl.eng
     info = {"norm": norm, "onsets": onsets, "block_t": np.arange(n_blocks + 1) * N / sr,
             "controls": pl.history_arrays(), "sr": sr,
-            "meters": np.array(eng.meters) if meter else None, "limiter_min_gain": eng.limiter.min_gain,
+            "meters": np.array(eng.meters) if meter else None, "meter_names": eng.meter_names,
+            "played": played, "limiter_min_gain": eng.limiter.min_gain,
             "limiter_clipped": eng.limiter.clipped, "prompt_accents": bool(cfg["playback"]["prompt_accents"])}
     return out, info
 

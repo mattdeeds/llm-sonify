@@ -18,8 +18,8 @@ def plot_render(trace: dict, audio: np.ndarray, info: dict, path, title: str | N
     gen = np.array([r["phase"] == "gen" for r in recs])
     n_bands = sum(k.startswith("band") for k in C)
 
-    fig, ax = plt.subplots(5, 1, figsize=(16, 13), sharex=True,
-                           gridspec_kw={"height_ratios": [2.2, 1.0, 1.6, 1.3, 2.4]})
+    fig, ax = plt.subplots(6, 1, figsize=(16, 15), sharex=True,
+                           gridspec_kw={"height_ratios": [2.2, 1.0, 1.6, 1.6, 1.3, 2.4]})
 
     # 1. confidence: entropy control, top-1 probability, accents; token labels on top
     a = ax[0]
@@ -65,19 +65,35 @@ def plot_render(trace: dict, audio: np.ndarray, info: dict, path, title: str | N
     a.legend(loc="upper right", fontsize=8, ncol=3)
     a.set_ylabel("controls")
 
-    # 4. bus levels
+    # 4. notes: what each token played (dot size = level); the melody line if the engine has one
     a = ax[3]
+    pts = [(on[i], note, amp) for i, pl in info.get("played", []) for note, amp, _ in pl["notes"]]
+    if pts:
+        x, y, s = np.array(pts).T
+        a.scatter(x, y, s=4 + 60 * s / s.max(), color="C0", alpha=0.55, lw=0)
+    mel = [(on[i], pl["melody"]) for i, pl in info.get("played", []) if pl.get("melody") is not None]
+    if mel:
+        a.plot(*np.array(mel).T, color="C3", lw=0.9, alpha=0.8, label="melody")
+        a.legend(loc="upper right", fontsize=8)
+    accs = [(on[i], pl["accent"][0]) for i, pl in info.get("played", []) if pl.get("accent")]
+    if accs:
+        a.plot(*np.array(accs).T, "k^", ms=5)
+    a.set_ylabel("notes (MIDI)")
+
+    # 5. bus levels
+    a = ax[4]
     if info.get("meters") is not None:
         M = info["meters"]
         tm = tb[:len(M)]
-        for j, name in enumerate(METER_NAMES[:6]):
+        names = info.get("meter_names", METER_NAMES)[:-2]
+        for j, name in enumerate(names):
             a.plot(tm, 20 * np.log10(np.maximum(M[:, j], 1e-5)), lw=1, label=name)
         a.set_ylim(-70, 0)
-        a.legend(loc="upper right", fontsize=8, ncol=6)
+        a.legend(loc="upper right", fontsize=8, ncol=len(names))
     a.set_ylabel("bus RMS (dBFS)")
 
-    # 5. spectrogram
-    a = ax[4]
+    # 6. spectrogram
+    a = ax[5]
     mono = audio.mean(1)
     f, t, S = spectrogram(mono, fs=sr, nperseg=2048, noverlap=1536, scaling="spectrum")
     S = 10 * np.log10(S + 1e-12)

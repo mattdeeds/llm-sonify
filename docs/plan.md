@@ -141,6 +141,61 @@ Gotchas found:
 - PortAudio reported no underflow for a 95 ms callback that did drop audio;
   the loopback is the real check.
 
+## Ambient style (2026-11-23)
+
+The readout sound (mapping.toml) is tuned for hearing each signal, and the
+user confirmed it reads clearly. It isn't very musical, so a second style,
+`--style ambient` (ambient.toml, sonify/ambient.py), says the same signals in
+a musical vocabulary. The readout stays the default and bit-identical.
+
+Why the readout is discordant (measured on the six example traces):
+- The chosen token's note is a hash over three octaves: it moves ~12
+  semitones per token, 24-51% of moves are over an octave, 10-24% are steps.
+- Each token's six candidates scatter over ~28 semitones, with no harmony.
+- Uncertainty is shown as damage: inharmonic partials and FM, detuned copies,
+  noise, an inharmonic pluck, drift detuning the drones, a gliding delay.
+- Every token is 250 ms: no phrasing. The loop sounds the most musical
+  despite the biggest leaps, because it repeats.
+
+Choices (user, 2026-11-23): Eno-like (soft mallet/FM piano, warm pad, long
+reverb), ~2 tokens/s (60 BPM eighths), the built-in synth (OSC lets VCV Rack
+take over later).
+
+| Signal | Ambient |
+|---|---|
+| Chosen token | Melody: a hash picks a degree of a 7-note mode (same token, same degree); the octave nearest the previous note keeps the line close. FM electric piano, harmonic partials only. |
+| Entropy | Blur (phase 1): unsure notes swell softly, darker, drier level, more reverb. Tension (phase 2): sure tokens snap to chord tones, unsure keep an off-chord degree. |
+| Top-6 | Phase 2: a quiet high halo of chord tones, louder the more evenly split. |
+| Surprisal | A harmonic chime an octave up. |
+| Layer bands | A pad on the chord's tones (root, fifth, third, colour), level and brightness per band. |
+| Reach | Tempo-synced ping-pong (no glide) and reverb send; phase 3: strong recall replays the note that sounded where the model looked back. |
+| Drift | Phase 2: harmonic rhythm. Low drift holds the chord, above 0.6 moves to the next one, a big switch changes key. |
+| Punctuation | Phase 3: a full stop cadences to the tonic with a rest; comma and newline are breaths. |
+
+Phases (stop after each):
+1. Melody, timbre, synced echo, over one held chord. Done 2026-11-23.
+2. Harmony: progression from drift, key changes, candidate halo, entropy as tension, pad follows the chord.
+3. Phrasing: cadences and rests, note lengths by token role, recall imitation.
+4. Live (`sonify live --style ambient`), OSC `/melody` and `/harmony`, README.
+
+Phase 1 results (examples/ambient/, from the readout's saved traces):
+- D dorian, held chord D2 A2 F3 E4. Melody D4-A5, legato (each note fades
+  over 450 ms when the next starts).
+- Melody moves 2.9-3.5 semitones per token (readout 10.4-14.2), never more
+  than 10, 33-51% steps; 100% of notes in the key; spectral flatness 0.000
+  (readout 0.002-0.012).
+- Roughness (Plomp-Levelt, examples.roughness) 0.048-0.066 vs the readout's
+  0.068-0.095. The metric grows with the number of simultaneous notes (a
+  low D minor triad scores above a minor second), so read it as relative.
+  Two findings from it: notes ringing over each other in steps were the main
+  source (legato cut ~15%), and a melody sitting on the pad's top voice was
+  the next (moving the range up cut ~25% more).
+- Entropy still reads: reverb minus dry melody is +0.3 dB for madeup and
+  -0.3 dB for recall vs -5 to -7 dB for the confident prompts. Reach still
+  reads: echo bus -22.5 dB for loop, -25 for code and french, -28 to -30 for
+  the others.
+- Offline ambient renders run at ~10x real time; readout renders unchanged.
+
 ## Phases
 
 1. Environment + plan. Done 2026-11-20.
@@ -149,3 +204,4 @@ Gotchas found:
 4. Offline render of the contrast prompts, plots, listening notes. Done 2026-11-21.
 5. Live mode (sounddevice + OSC). Done 2026-11-23.
 6. Stretch, only when asked: SAE feature motifs; weights as wavetables.
+7. Ambient style, in four phases (above). Phase 1 done 2026-11-23.

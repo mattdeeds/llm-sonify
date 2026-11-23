@@ -57,6 +57,30 @@ attack and release.
 | **Attention reach** (how far back the most far-looking head in the late layers attends, corrected for context length) | **Echo**: ping-pong delay send, feedback and delay time, plus reverb send. | Echo swells when the model recalls something from far back: a name, a number, the source sentence of a translation, the previous turn of a loop. |
 | **Drift** (how far the mid-layer state moved from the running average of the last ~10 tokens) | **Stereo jumps** of the chord (only above 0.6) and faster **beating** between the drone copies. | Jumps at a switch: a new language, a new section, a new sentence. A loop freezes it (no movement at all). |
 
+## Ambient style (in progress)
+
+`--style ambient` plays the same signals as music instead of as a readout:
+a voice-led melody over a held pad in D dorian, at 2 tokens/s, with a
+tempo-synced echo and a long reverb. Every setting is in
+[`ambient.toml`](ambient.toml), loaded on top of mapping.toml.
+
+```sh
+uv run sonify examples --style ambient       # the contrast set -> examples/ambient/ (from the saved traces)
+uv run sonify "The capital of France is" --style ambient --out out/france_ambient.wav
+```
+
+| Signal | Ambient so far |
+|---|---|
+| Chosen token | The melody note. A token always gets the same scale degree; the octave nearest the last note keeps the line close. |
+| Entropy | Blur: unsure notes swell in softly, darker, and dissolve into the reverb; sure notes are struck, bright and dry. |
+| Surprisal | A soft chime an octave above the note. |
+| Layer activity | The pad's four voices (D2, A2, F3, E4): level and brightness. |
+| Attention reach | Echo send and feedback (a dotted-eighth ping-pong) and reverb. |
+
+Still to come: chord changes from drift, the top-6 candidates as a halo,
+punctuation as phrasing, recall replaying earlier notes, and live mode
+(docs/plan.md, "Ambient style").
+
 ## Listening guide: the contrast set
 
 All rendered at 4 tokens/s after a short intro sweep of the prompt. Plots

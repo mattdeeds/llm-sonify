@@ -8,6 +8,7 @@ from pathlib import Path
 PROJECT_DIR = Path(__file__).resolve().parent.parent
 DEFAULT_MAPPING = PROJECT_DIR / "mapping.toml"
 DEFAULT_CALIBRATION = PROJECT_DIR / "calibration"
+STYLES = {"readout": None, "ambient": PROJECT_DIR / "ambient.toml"}  # style -> file on top of mapping.toml
 
 
 def _merge(base: dict, over: dict) -> dict:
@@ -20,13 +21,19 @@ def _merge(base: dict, over: dict) -> dict:
     return out
 
 
-def load(path: str | Path | None = None) -> dict:
-    """The defaults in mapping.toml, merged with `path` if one is given.
+def load(path: str | Path | None = None, style: str | None = None) -> dict:
+    """The defaults in mapping.toml, then the style's file (ambient.toml for
+    style "ambient"), then `path` if one is given.
 
     A user file only needs the keys it changes.
     """
     with open(DEFAULT_MAPPING, "rb") as f:
         cfg = tomllib.load(f)
+    if style not in (None, *STYLES):
+        raise ValueError(f"style must be one of {list(STYLES)}, not {style!r}")
+    if STYLES.get(style) is not None:
+        with open(STYLES[style], "rb") as f:
+            cfg = _merge(cfg, tomllib.load(f))
     if path is not None and Path(path).resolve() != DEFAULT_MAPPING:
         with open(path, "rb") as f:
             cfg = _merge(cfg, tomllib.load(f))

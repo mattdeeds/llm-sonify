@@ -27,6 +27,54 @@ CONTRAST = {
 }
 
 
+def roughness(audio: np.ndarray, sr: int, t0: float, t1: float, n_fft: int = 8192, n_peaks: int = 24) -> float:
+    """Sensory roughness (Plomp-Levelt curve, Sethares' parametrization) of
+    the mono mix over [t0, t1]: in each frame, the strongest spectral peaks
+    (within 50 dB of the largest), summed over pairs as min(a_i, a_j) x
+    dissonance(|f_i - f_j|), over the summed peak amplitude. Level-free, so
+    two renders compare; 0 = one pure tone. Blackman-Harris frames keep
+    window sidelobes out of the peak list."""
+    from scipy.signal.windows import blackmanharris
+
+    x = audio[int(t0 * sr):int(t1 * sr)].mean(1)
+    win = blackmanharris(n_fft)
+    vals = []
+    for s in range(0, len(x) - n_fft, n_fft // 2):
+        fr = x[s:s + n_fft]
+        if np.sqrt(np.mean(fr ** 2)) < 1e-3:  # below -60 dBFS: skip
+            continue
+        X = np.abs(np.fft.rfft(fr * win))
+        k = np.flatnonzero((X[1:-1] > X[:-2]) & (X[1:-1] >= X[2:])) + 1
+        k = k[X[k] > X.max() * 10 ** (-50 / 20)]
+        k = k[np.argsort(X[k])[::-1][:n_peaks]]
+        if len(k) < 2:
+            vals.append(0.0)
+            continue
+        la, lb, lc = (np.log(X[k + o] + 1e-15) for o in (-1, 0, 1))
+        den = la - 2 * lb + lc
+        off = np.where(np.abs(den) > 1e-12, 0.5 * (la - lc) / np.where(den == 0, 1, den), 0.0)
+        f = (k + off) * sr / n_fft
+        a = X[k]
+        fmin = np.minimum(f[:, None], f[None, :])
+        df = np.abs(f[:, None] - f[None, :])
+        sc = 0.24 / (0.0207 * fmin + 18.96)
+        d = np.minimum(a[:, None], a[None, :]) * (np.exp(-3.51 * sc * df) - np.exp(-5.75 * sc * df))
+        vals.append(float(np.triu(d, 1).sum() / a.sum()))
+    return float(np.mean(vals)) if vals else 0.0
+
+
+def melody_stats(trace: dict, info: dict) -> dict:
+    """The melody line over the generated tokens: interval sizes in semitones."""
+    recs = trace["records"]
+    mel = [pl["melody"] for i, pl in info.get("played", [])
+           if recs[i]["phase"] == "gen" and pl.get("melody") is not None]
+    iv = np.abs(np.diff(np.array(mel, float)))
+    if not len(iv):
+        return {"leap_mean": math.nan, "steps": math.nan, "over_octave": math.nan, "leap_max": math.nan}
+    return {"leap_mean": float(iv.mean()), "steps": float((iv <= 2).mean()),
+            "over_octave": float((iv > 12).mean()), "leap_max": float(iv.max())}
+
+
 def measure(trace: dict, audio: np.ndarray, info: dict) -> dict:
     """Numbers that should separate the prompts, over the generated tokens."""
     from scipy.signal import spectrogram
@@ -46,8 +94,8 @@ def measure(trace: dict, audio: np.ndarray, info: dict) -> dict:
     M = info["meters"]
     tb = info["block_t"][:len(M)]
     sel = (tb >= t0) & (tb <= t1)
-    bus_db = {name: float(20 * np.log10(np.sqrt(np.mean(M[sel, j] ** 2)) + 1e-9))
-              for j, name in enumerate(("chord", "noise", "accent", "drones", "echo", "reverb"))}
+    names = info.get("meter_names", ("chord", "noise", "accent", "drones", "echo", "reverb", "", ""))[:-2]
+    bus_db = {name: float(20 * np.log10(np.sqrt(np.mean(M[sel, j] ** 2)) + 1e-9)) for j, name in enumerate(names)}
     w = int(0.1 * sr)
     win_t = (np.arange(rep["windows"]) + 0.5) * w / sr
     in_gen = (win_t >= t0) & (win_t <= t1)
@@ -65,6 +113,8 @@ def measure(trace: dict, audio: np.ndarray, info: dict) -> dict:
         "drift_p90": float(np.percentile(norm["drift"][g], 90)),
         "bands": [float(norm[f"band{b}"][g].mean()) for b in range(n_bands)],
         "flatness": flat,
+        "roughness": roughness(audio, sr, t0, t1),
+        **melody_stats(trace, info),
         "bus_db": bus_db,
         "peak_dbfs": rep["peak_dbfs"],
         "true_peak_dbfs": rep["true_peak_dbfs"],
@@ -88,7 +138,11 @@ def summary_table(rows: dict[str, dict]) -> str:
         ("drift", lambda m: f"{m['drift_ctl']:.2f}"),
         ("bands", lambda m: " ".join(f"{b:.2f}" for b in m["bands"])),
         ("flatness", lambda m: f"{m['flatness']:.3f}"),
-        ("noise dB", lambda m: f"{m['bus_db']['noise']:.1f}"),
+        ("rough", lambda m: f"{m.get('roughness', math.nan):.3f}"),
+        ("leap st", lambda m: f"{m.get('leap_mean', math.nan):.1f}"),
+        ("steps", lambda m: f"{m.get('steps', math.nan):.0%}"),
+        (">oct", lambda m: f"{m.get('over_octave', math.nan):.0%}"),
+        ("noise dB", lambda m: f"{m['bus_db']['noise']:.1f}" if "noise" in m["bus_db"] else "-"),
         ("echo dB", lambda m: f"{m['bus_db']['echo']:.1f}"),
         ("peak", lambda m: f"{m['peak_dbfs']:.2f}"),
         ("true pk", lambda m: f"{m['true_peak_dbfs']:.2f}"),
@@ -108,19 +162,26 @@ def summary_table(rows: dict[str, dict]) -> str:
     return "\n".join(lines)
 
 
-def run(cfg: dict, out_dir: Path, names: list[str] | None = None, log=print) -> dict:
-    from .capture import Capturer, save_trace
+def run(cfg: dict, out_dir: Path, names: list[str] | None = None, log=print, traces: Path | None = None) -> dict:
+    """Capture (or, with `traces`, load the saved trace from that directory
+    when there is one) and render each prompt into out_dir."""
+    from .capture import Capturer, load_trace, save_trace
     from .features import Calibration
     from .plot import plot_render
     from .synth import render_trace, write_wav
 
     out_dir.mkdir(parents=True, exist_ok=True)
-    cap = Capturer(cfg)
+    cap = None
     cal = Calibration.load(cfg["model"]["id"])
     rows = {}
     for name in names or CONTRAST:
-        trace = cap.run(CONTRAST[name])
-        save_trace(trace, out_dir / f"{name}.jsonl")
+        saved = traces / f"{name}.jsonl" if traces is not None else None
+        if saved is not None and saved.exists():
+            trace = load_trace(saved)
+        else:
+            cap = cap or Capturer(cfg)
+            trace = cap.run(CONTRAST[name])
+            save_trace(trace, out_dir / f"{name}.jsonl")
         audio, info = render_trace(trace, cfg, cal)
         write_wav(out_dir / f"{name}.wav", audio, info["sr"])
         plot_render(trace, audio, info, out_dir / f"{name}.png")
