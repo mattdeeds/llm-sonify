@@ -60,26 +60,27 @@ attack and release.
 ## Ambient style (in progress)
 
 `--style ambient` plays the same signals as music instead of as a readout:
-a voice-led melody over a held pad in D dorian, at 2 tokens/s, with a
-tempo-synced echo and a long reverb. Every setting is in
-[`ambient.toml`](ambient.toml), loaded on top of mapping.toml.
+a voice-led melody over a pad in D dorian, at 2 tokens/s, with chords that
+move when the text moves, a tempo-synced echo and a long reverb. Every
+setting is in [`ambient.toml`](ambient.toml), loaded on top of mapping.toml.
 
 ```sh
 uv run sonify examples --style ambient       # the contrast set -> examples/ambient/ (from the saved traces)
-uv run sonify "The capital of France is" --style ambient --out out/france_ambient.wav
+uv run sonify "The capital of France is" --style ambient --out out/france_ambient.wav --plot
 ```
 
 | Signal | Ambient so far |
 |---|---|
 | Chosen token | The melody note. A token always gets the same scale degree; the octave nearest the last note keeps the line close. |
-| Entropy | Blur: unsure notes swell in softly, darker, and dissolve into the reverb; sure notes are struck, bright and dry. |
+| Entropy | Sure tokens land on the chord's tones, struck, bright and dry. Unsure tokens keep their own degree, often off the chord, and swell in softly and dissolve into the reverb. |
+| Top-6 candidates | A halo: the other candidates as quiet, high chord tones, louder the more evenly the model is split. Silent when one word is obvious. |
 | Surprisal | A soft chime an octave above the note. |
-| Layer activity | The pad's four voices (D2, A2, F3, E4): level and brightness. |
+| Layer activity | The pad's four voices (bass root, fifth, third, 9th): level and brightness. |
 | Attention reach | Echo send and feedback (a dotted-eighth ping-pong) and reverb. |
+| Drift | When the chord changes (Dm, G, F, C): drift builds up and the chord moves on, every 8 s or so. A loop holds one chord. A switch (into French, into code) changes key. The plot labels each chord. |
 
-Still to come: chord changes from drift, the top-6 candidates as a halo,
-punctuation as phrasing, recall replaying earlier notes, and live mode
-(docs/plan.md, "Ambient style").
+Still to come: punctuation as phrasing (cadences, rests), recall replaying
+earlier notes, and live mode (docs/plan.md, "Ambient style").
 
 ## Listening guide: the contrast set
 

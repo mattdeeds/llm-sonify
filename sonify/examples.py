@@ -69,10 +69,15 @@ def melody_stats(trace: dict, info: dict) -> dict:
     mel = [pl["melody"] for i, pl in info.get("played", [])
            if recs[i]["phase"] == "gen" and pl.get("melody") is not None]
     iv = np.abs(np.diff(np.array(mel, float)))
+    played = info.get("played", [])
+    harm = {}
+    if played and "change" in played[0][1]:  # ambient: chord and key changes
+        harm = {"chord_changes": sum(pl["change"] == "chord" for _, pl in played),
+                "key_changes": sum(pl["change"] == "key" for _, pl in played)}
     if not len(iv):
-        return {"leap_mean": math.nan, "steps": math.nan, "over_octave": math.nan, "leap_max": math.nan}
+        return {"leap_mean": math.nan, "steps": math.nan, "over_octave": math.nan, "leap_max": math.nan, **harm}
     return {"leap_mean": float(iv.mean()), "steps": float((iv <= 2).mean()),
-            "over_octave": float((iv > 12).mean()), "leap_max": float(iv.max())}
+            "over_octave": float((iv > 12).mean()), "leap_max": float(iv.max()), **harm}
 
 
 def measure(trace: dict, audio: np.ndarray, info: dict) -> dict:
@@ -142,6 +147,8 @@ def summary_table(rows: dict[str, dict]) -> str:
         ("leap st", lambda m: f"{m.get('leap_mean', math.nan):.1f}"),
         ("steps", lambda m: f"{m.get('steps', math.nan):.0%}"),
         (">oct", lambda m: f"{m.get('over_octave', math.nan):.0%}"),
+        ("chords", lambda m: str(m["chord_changes"]) if "chord_changes" in m else "-"),
+        ("keys", lambda m: str(m["key_changes"]) if "key_changes" in m else "-"),
         ("noise dB", lambda m: f"{m['bus_db']['noise']:.1f}" if "noise" in m["bus_db"] else "-"),
         ("echo dB", lambda m: f"{m['bus_db']['echo']:.1f}"),
         ("peak", lambda m: f"{m['peak_dbfs']:.2f}"),

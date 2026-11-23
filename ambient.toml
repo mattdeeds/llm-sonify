@@ -29,6 +29,16 @@ end_fade_s = 2.5                # the pad fades after the last token
 tonic = 50                      # D3
 mode = "dorian"                 # ionian dorian phrygian lydian mixolydian aeolian
 
+[ambient.harmony]               # drift -> harmonic rhythm; a switch -> a key change
+progression = [0, 3, 2, 6]      # chord roots, as scale degrees: Dm G F C in D dorian
+drift_floor = 0.5               # each generated token's drift above this accumulates ...
+change_at = 1.5                 # ... and at this total the chord moves on ...
+min_hold_s = 4.0                # ... if it has lasted this long. A loop (no drift) holds one chord.
+key_drift = 0.985               # a token this far above its context is a switch: change key
+key_steps = [7, -7]             # semitones per key change, in turn: home -> a fifth up -> home
+min_key_hold_s = 8.0
+snap_below = 0.5                # melody: tokens with entropy below this snap to the chord's tones
+
 [ambient.melody]                # the chosen token, voice-led
 range = [62, 81]                # D4 .. A5, above the pad; the octave nearest the previous note in here
 center_pull = 0.2               # a little pull toward the middle of the range
@@ -61,8 +71,24 @@ amps = [1.0, 0.3, 0.12, 0.05]
 decays_s = [1.4, 0.7, 0.4, 0.25]
 attack_ms = 2
 
-[ambient.pad]                   # one voice per layer band, tones of the held chord
-voicing = [-7, -3, 2, 8]        # scale degrees from the tonic: D2 A2 F3 E4 (Dm9 without the 7th)
+[ambient.halo]                  # the other top-6 candidates -> quiet high chord tones
+gain_db = -22
+curve = 1.5                     # level ~ spread^curve; spread = how evenly the top 6 are split (0..1)
+prob_gamma = 0.75               # each note ~ its probability^gamma
+range = [74, 93]                # D5 .. A6
+attack_ms = 40
+index = 0.3                     # nearly a sine
+decay_s = 1.4
+bright_decay_s = 0.5
+release_ms = 500                # the next token's halo takes over
+max_voices = 24
+pan_spread = 0.7
+
+[ambient.pad]                   # one voice per layer band, each a tone of the current chord
+roles = [0, 4, 2, 8]            # scale steps above the chord root: bass root, fifth, third, 9th
+ranges = [[36, 50], [43, 57], [50, 62], [60, 72]]  # each voice moves to the nearest note in its range
+xfade_s = 1.5                   # a voice that changes note crossfades; a common tone holds
+low_limit = 50                  # below D3 the upper voices take only the root or fifth
 pans = [-0.3, 0.3, -0.45, 0.45]
 gain_db = -27
 floor = 0.25                    # level at activity 0, as a fraction of full
@@ -81,6 +107,8 @@ send_min = 0.12
 send_max = 0.6
 send_curve = 2.0
 reverb_send = 0.35
+halo_send = 0.5                 # halo into the delay, relative to the melody
+halo_to_reverb = 0.5
 echo_to_reverb = 0.4
 pad_to_reverb = 0.25
 reverb_rt60_s = 5.0

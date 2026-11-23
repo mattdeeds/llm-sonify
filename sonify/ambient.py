@@ -2,22 +2,28 @@
 vocabulary. Same interface as synth.Engine (token / release / resume /
 process), so the Player, live mode, OSC, render and plots work unchanged.
 
-Phase 1 (docs/plan.md, "Ambient style"): melody, timbre and a synced echo
-over one held chord.
+Phases 1-2 of docs/plan.md, "Ambient style":
 
-- melody: the chosen token. Its pitch class is a hash into a 7-note mode, so
-          a token always gets the same scale degree; the octave is the one
-          nearest the previous note inside [ambient.melody] range, so the line
-          never moves more than a tritone. A soft FM electric-piano voice,
-          harmonic partials only, that rings and decays (no note-off).
-          Entropy blurs it: unsure notes get a softer attack, less
-          brightness, less dry level and more reverb.
-- chime:  a surprisal accent is a harmonic bell an octave above the note.
-- pad:    one voice per layer band, each a tone of the held chord (root,
-          fifth, third, colour tone); a band's activity sets its level and
-          brightness. Slow smoothing makes it swell and settle.
-- echo:   ping-pong delay at a fixed time synced to the token clock (no
-          pitch glide); reach sets send and feedback. A long FDN reverb.
+- harmony: a key (tonic + 7-note mode) and a chord from a progression of
+           scale-degree roots. Drift sets the harmonic rhythm: each generated
+           token's drift above a floor accumulates, and the chord moves on
+           when the total is big enough and the chord has lasted long enough.
+           A loop (no drift) holds one chord. A drift spike (a switch: a new
+           language, section or code block) changes key, home <-> away.
+- melody:  the chosen token. A hash picks its scale degree; a sure token
+           (low entropy) snaps to the nearest chord tone, an unsure one keeps
+           its degree, so uncertainty is heard as notes off the chord. The
+           octave nearest the previous note keeps the line close. A soft FM
+           electric piano (harmonic partials only), legato. Entropy also
+           blurs it: a softer attack, darker, drier, more reverb.
+- halo:    the other top-6 candidates, as quiet high chord tones; the more
+           evenly the top 6 are split, the louder. One obvious word: silence.
+- chime:   a surprisal accent is a harmonic bell an octave above the note.
+- pad:     one voice per layer band: bass root, fifth, third, colour (9th).
+           Each moves to the nearest note of its new chord tone (a common tone
+           holds) and crossfades; a band's activity sets level and brightness.
+- echo:    ping-pong delay at a fixed time synced to the token clock (no
+           pitch glide); reach sets send and feedback. A long FDN reverb.
 """
 from __future__ import annotations
 
@@ -25,7 +31,7 @@ import math
 
 import numpy as np
 
-from .synth import TWO_PI, Drones, FDNReverb, Limiter, PingPong, _mix32, _pan_gains, db, midi_hz
+from .synth import TWO_PI, FDNReverb, Limiter, PingPong, _mix32, _pan_gains, db, midi_hz
 
 MODES = {
     "ionian": (0, 2, 4, 5, 7, 9, 11),
@@ -35,6 +41,7 @@ MODES = {
     "mixolydian": (0, 2, 4, 5, 7, 9, 10),
     "aeolian": (0, 2, 3, 5, 7, 8, 10),
 }
+NAMES = ("C", "C#", "D", "Eb", "E", "F", "F#", "G", "Ab", "A", "Bb", "B")
 
 
 class Key:
@@ -53,6 +60,9 @@ class Key:
     def pitch_class(self, degree: int) -> int:
         return self.note(degree) % 12
 
+    def pitch_classes(self) -> set[int]:
+        return {self.pitch_class(d) for d in range(7)}
+
 
 def token_degree(token_id: int) -> int:
     """A token's scale degree, 0-6: a fixed hash, independent of the readout's."""
@@ -64,15 +74,84 @@ def voice_lead(pc: int, prev: float, lo: int, hi: int, center: float, pull: floa
     pull toward `center` so the line doesn't park at an edge of the range."""
     cands = [n for n in range(lo, hi + 1) if n % 12 == pc]
     if not cands:
-        raise ValueError(f"melody range {lo}-{hi} holds no pitch class {pc}")
+        raise ValueError(f"range {lo}-{hi} holds no pitch class {pc}")
     return min(cands, key=lambda n: abs(n - prev) + pull * abs(n - center))
 
 
-# ------------------------------------------------------------------ melody
+# ----------------------------------------------------------------- harmony
+class Harmony:
+    def __init__(self, h: dict, k: dict, sr: int):
+        self.h = h
+        self.home, self.mode = int(k["tonic"]), k["mode"]
+        self.prog = [int(x) for x in h["progression"]]
+        self.min_hold = float(h["min_hold_s"]) * sr
+        self.min_key_hold = float(h["min_key_hold_s"]) * sr
+        self.reset(-math.inf)
+
+    def reset(self, now: float) -> None:
+        """Home key, first chord."""
+        self.key = Key(self.home, self.mode)
+        self.step, self.acc = 0, 0.0
+        self.since = self.key_since = now
+        self.key_turn = 0
+
+    @property
+    def root(self) -> int:
+        return self.prog[self.step % len(self.prog)]
+
+    def chord_degrees(self) -> tuple[int, int, int]:
+        r = self.root
+        return (r % 7, (r + 2) % 7, (r + 4) % 7)
+
+    def chord_pcs(self) -> tuple[int, ...]:
+        return tuple(self.key.pitch_class(d) for d in self.chord_degrees())
+
+    def name(self) -> str:
+        r, t, f = (self.key.pitch_class(d) for d in self.chord_degrees())
+        third, fifth = (t - r) % 12, (f - r) % 12
+        return NAMES[r] + ("dim" if fifth == 6 else "m" if third == 3 else "")
+
+    def update(self, drift: float, now: float) -> str | None:
+        """One generated token's drift. Returns "key", "chord" or None."""
+        h = self.h
+        if drift >= float(h["key_drift"]) and now - self.key_since >= self.min_key_hold:
+            steps = h["key_steps"]
+            t = self.key.tonic + int(steps[self.key_turn % len(steps)])
+            while t > self.home + 5:
+                t -= 12
+            while t < self.home - 6:
+                t += 12
+            self.key = Key(t, self.mode)
+            self.key_turn += 1
+            self.step, self.acc = 0, 0.0
+            self.since = self.key_since = now
+            return "key"
+        self.acc += max(0.0, drift - float(h["drift_floor"]))
+        if self.acc >= float(h["change_at"]) and now - self.since >= self.min_hold:
+            self.step += 1
+            self.acc = 0.0
+            self.since = now
+            return "chord"
+        return None
+
+    def snap(self, degree: int, h: int) -> int:
+        """The chord tone nearest `degree` (in scale steps, around the octave);
+        ties go up or down by the hash bit."""
+        d = degree % 7
+        best, best_dist = d, 99
+        for c in self.chord_degrees():
+            for cand in (c - 7, c, c + 7):
+                dist = abs(cand - d)
+                if dist < best_dist or (dist == best_dist and (cand > d) == bool(h & 1)):
+                    best, best_dist = cand, dist
+        return best
+
+
+# ------------------------------------------------------------------ voices
 class Mallets:
     """A pool of FM electric-piano notes: carrier and modulator at the same
     frequency (harmonic), the index decaying from a bright attack, plus a
-    short 4th-harmonic tine. Notes ring and decay; no note-off."""
+    short 4th-harmonic tine. Notes ring and decay, or fade on release()."""
 
     def __init__(self, m: dict, sr: int):
         self.sr, self.m = sr, m
@@ -98,7 +177,7 @@ class Mallets:
         self.rel[i], self.on[i] = -1.0, True
 
     def release(self) -> None:
-        """Legato: the ringing notes fade over release_ms (the next note takes over)."""
+        """Legato: the ringing notes fade over release_ms."""
         held = self.on & (self.rel < 0)
         self.rel[held] = self.age[held]
 
@@ -115,7 +194,9 @@ class Mallets:
         ph = self.phase[idx, None] + np.cumsum(np.broadcast_to(self.freq[idx, None] / self.sr, (len(idx), n)), axis=1)
         self.phase[idx] = ph[:, -1] % 1.0
         ph = TWO_PI * ph
-        s = np.sin(ph + I * np.sin(ph)) + float(self.m["tine_gain"]) * np.exp(-age / self.tine_tau) * np.sin(4 * ph)
+        s = np.sin(ph + I * np.sin(ph))
+        if float(self.m["tine_gain"]):
+            s = s + float(self.m["tine_gain"]) * np.exp(-age / self.tine_tau) * np.sin(4 * ph)
         y = self.amp[idx, None] * env * s
         gl, gr = _pan_gains(self.pan[idx])
         out[0], out[1] = gl @ y, gr @ y
@@ -125,9 +206,72 @@ class Mallets:
         return out
 
 
+class Pad:
+    """One voice per layer band. Each note is two detuned copies of an
+    additive saw through a spectral lowpass (as synth.Drones). A voice that
+    changes note crossfades (equal power, xfade_s) from the old note to the
+    new one; a few slots per voice let crossfades overlap."""
+
+    SLOTS = 3
+
+    def __init__(self, p: dict, notes: list[int], sr: int):
+        self.p, self.sr = p, sr
+        B, S = len(notes), self.SLOTS
+        self.B = B
+        self.note = [int(x) for x in notes]
+        self.f = np.zeros((B, S))
+        self.g = np.zeros((B, S))      # crossfade position 0..1 of each slot
+        self.tgt = np.zeros((B, S))
+        self.phase = np.zeros((B, S, 2))
+        self.f[:, 0] = midi_hz(self.note)
+        self.g[:, 0] = self.tgt[:, 0] = 1.0
+        self.rate = 1.0 / (float(p["xfade_s"]) * sr)
+        self.H = int(p["harmonics"])
+        self.h = np.arange(1, self.H + 1, dtype=float)
+        pans = list(p["pans"]) + [0.0] * B
+        self.pan = np.array(pans[:B], float)
+        self.r = 2.0 ** (float(p["detune_cents"]) / 2400.0)
+
+    def set(self, b: int, note: int) -> None:
+        if note == self.note[b]:
+            return
+        self.note[b] = note
+        self.tgt[b] = 0.0
+        s = int(np.argmin(self.g[b]))  # the quietest slot (silent unless crossfades pile up)
+        self.f[b, s] = float(midi_hz(note))
+        self.phase[b, s] = 0.0
+        self.g[b, s], self.tgt[b, s] = 0.0, 1.0
+
+    def process(self, n: int, act0: np.ndarray, act1: np.ndarray) -> np.ndarray:
+        p = self.p
+        a = np.linspace(act0, act1, n, endpoint=False, axis=-1)  # [B, n]
+        lvl = db(p["gain_db"]) * (p["floor"] + (1.0 - p["floor"]) * np.clip(a, 0, 1) ** p["curve"])
+        bright = p["bright_min"] + (p["bright_max"] - p["bright_min"]) * np.clip(0.5 * (act0 + act1), 0, 1)
+        out = np.zeros((2, n))
+        for b in range(self.B):
+            w = (1.0 / self.h) / (1.0 + (self.h / bright[b]) ** 4)
+            w /= np.sqrt((w ** 2).sum())
+            for s in range(self.SLOTS):
+                g0, t = self.g[b, s], self.tgt[b, s]
+                if g0 == 0.0 and t == 0.0:
+                    continue
+                g1 = min(g0 + self.rate * n, t) if t > g0 else max(g0 - self.rate * n, t)
+                ramp = np.sin(0.5 * math.pi * np.linspace(g0, g1, n, endpoint=False))
+                self.g[b, s] = g1
+                for c, (ratio, side) in enumerate(((self.r, -1.0), (1.0 / self.r, 1.0))):
+                    ph = self.phase[b, s, c] + np.cumsum(np.full(n, self.f[b, s] * ratio / self.sr))
+                    self.phase[b, s, c] = ph[-1] % 1.0
+                    sig = w @ np.sin(TWO_PI * self.h[:, None] * ph[None, :])
+                    gl, gr = _pan_gains(self.pan[b] + 0.5 * side)
+                    y = lvl[b] * ramp * sig
+                    out[0] += gl * y
+                    out[1] += gr * y
+        return out
+
+
 # ------------------------------------------------------------------ engine
 class AmbientEngine:
-    meter_names = ("melody", "chime", "pad", "echo", "reverb", "out_rms", "out_peak")
+    meter_names = ("melody", "halo", "chime", "pad", "echo", "reverb", "out_rms", "out_peak")
 
     def __init__(self, cfg: dict, n_bands: int, sr: int | None = None, block: int | None = None, meter: bool = False):
         from .features import playback_rate
@@ -139,25 +283,29 @@ class AmbientEngine:
         self.block = int(block or cfg["synth"]["block"])
         self.en = cfg["enable"]
         self.n_bands = n_bands
-        k = A["key"]
-        self.key = Key(k["tonic"], k["mode"])
+        self.samples = 0                 # samples rendered: the engine's clock
+        self.harm = Harmony(A["harmony"], A["key"], self.sr)
 
         m = A["melody"]
         self.mel = Mallets(m, self.sr)
         self.lo, self.hi = int(m["range"][0]), int(m["range"][1])
         self.center = 0.5 * (self.lo + self.hi) if m.get("center") is None else float(m["center"])
         self.prev = self.center
-        self.samples = 0                 # samples rendered: the engine's clock
         self.last_prompt_note = -math.inf
         self.prompt_gap = float(m["prompt_min_gap_ms"]) * self.sr / 1000
 
+        hl = A["halo"]
+        self.halo = Mallets({**hl, "tine_gain": 0.0, "tine_decay_ms": 1.0}, self.sr)
+
         p = A["pad"]
-        notes = [self.key.note(d) for d in p["voicing"]]
-        while len(notes) < n_bands:
-            notes.append(notes[len(notes) - len(p["voicing"])] + 12)
-        pad_cfg = {"drones": {**p, "notes": notes[:n_bands], "drift_cents": 0.0}}
-        self.pad_notes = notes[:n_bands]
-        self.pad = Drones(pad_cfg, n_bands, self.sr)
+        roles, ranges = list(p["roles"]), [list(r) for r in p["ranges"]]
+        while len(roles) < n_bands:  # more bands than voices: repeat the top voices an octave up
+            j = len(roles) - len(p["roles"])
+            roles.append(roles[j])
+            ranges.append([ranges[j][0] + 12, ranges[j][1] + 12])
+        self.pad_roles, self.pad_ranges = roles[:n_bands], ranges[:n_bands]
+        self.low_limit = int(p["low_limit"])
+        self.pad = Pad(p, self._pad_voicing(None), self.sr)
 
         e = A["echo"]
         self.delay_s = float(e["delay_tokens"]) / playback_rate(cfg)
@@ -178,26 +326,75 @@ class AmbientEngine:
         self.fade_tau = float(cfg["master"]["end_fade_s"]) * self.sr
         self.fadein_tau = 0.05 * self.sr
 
+    # -------------------------------------------------------- harmony
+    def _pad_voicing(self, current: list[int] | None) -> list[int]:
+        """Each pad voice's note for the current chord. The bass takes the
+        root; the upper voices share out the other roles in whichever order
+        moves them least in total (a common tone holds, the rest step), each
+        to the nearest note of its tone inside its own range."""
+        from itertools import permutations
+
+        r = self.harm.root
+        mids = [0.5 * (lo + hi) for lo, hi in self.pad_ranges]
+        prev = mids if current is None else list(current)
+
+        def place(b, role):
+            lo, hi = self.pad_ranges[b]
+            return voice_lead(self.harm.key.pitch_class(r + int(role)), prev[b], int(lo), int(hi), mids[b], 0.0)
+
+        upper = list(range(1, min(4, len(self.pad_roles))))
+        best, best_cost = None, math.inf
+        for perm in permutations([self.pad_roles[b] for b in upper]):
+            notes = [place(b, role) for b, role in zip(upper, perm)]
+            cost = sum(abs(n - prev[b]) for b, n in zip(upper, notes))
+            # low interval limit: below low_limit only the root and fifth (a low third is mud)
+            bass = place(0, self.pad_roles[0])
+            cost += 24.0 * sum(n < self.low_limit and (n - bass) % 12 not in (0, 7) for n in notes)
+            # no minor 2nds or 9ths between voices (a major 7th spread is fine)
+            allv = [bass] + notes
+            cost += 24.0 * sum(abs(x - y) in (1, 13) for i, x in enumerate(allv) for y in allv[i + 1:])
+            if current is None:
+                cost = 0.0 if list(perm) == [self.pad_roles[b] for b in upper] else math.inf
+            if cost < best_cost:
+                best, best_cost = dict(zip(upper, notes)), cost
+        return [best[b] if b in best else place(b, self.pad_roles[b]) for b in range(len(self.pad_roles))]
+
+    def _revoice(self) -> None:
+        for b, note in enumerate(self._pad_voicing(self.pad.note)):
+            self.pad.set(b, note)
+
     # ---------------------------------------------------------- events
     def _blur(self, e: float) -> float:
         return float(np.clip(e, 0.0, 1.0)) ** float(self.A["blur"]["curve"])
 
     def token(self, rec: dict, ctrl: dict, is_prompt: bool = False, gain: float = 1.0) -> dict:
-        """A token onset: a melody note (maybe a chime). Returns what it played,
-        as synth.Engine does, plus "melody": the melody note or None."""
-        played = {"notes": [], "accent": None, "melody": None}
+        """A token onset. Returns what it played, as synth.Engine does
+        ({"notes", "accent", "melody"}), plus "chord" (its name), "chord_pcs"
+        and "change" ("chord", "key" or None)."""
+        played = {"notes": [], "accent": None, "melody": None, "change": None}
         if is_prompt:  # the sweep through a long prompt would be a cluster: thin it out
             if self.samples - self.last_prompt_note < self.prompt_gap:
+                played.update(chord=self.harm.name(), chord_pcs=self.harm.chord_pcs())
                 return played
             self.last_prompt_note = self.samples
+        elif self.en["drift"]:
+            played["change"] = self.harm.update(float(ctrl.get("drift", 0.0)), self.samples)
+            if played["change"]:
+                self._revoice()
+        played.update(chord=self.harm.name(), chord_pcs=self.harm.chord_pcs())
+
         m = self.A["melody"]
         h = _mix32(int(rec["id"]) ^ 0x68E31DA4)
-        note = voice_lead(self.key.pitch_class(token_degree(rec["id"])), self.prev,
-                          self.lo, self.hi, self.center, float(m["center_pull"]))
+        e = float(ctrl.get("entropy", 0.0))
+        deg = token_degree(rec["id"])
+        if e < float(self.A["harmony"]["snap_below"]):
+            deg = self.harm.snap(deg, h >> 8)
+        note = voice_lead(self.harm.key.pitch_class(deg), self.prev, self.lo, self.hi, self.center,
+                          float(m["center_pull"]))
         self.prev = note
         if m["legato"]:
             self.mel.release()
-        b = self._blur(ctrl.get("entropy", 0.0)) if self.en["timbre"] else 0.0
+        b = self._blur(e) if self.en["timbre"] else 0.0
         attack = (float(m["attack_ms"]) + (float(m["blur_attack_ms"]) - float(m["attack_ms"])) * b) / 1000
         index = float(m["index"]) + (float(m["blur_index"]) - float(m["index"])) * b
         jitter = float(m["velocity_jitter_db"]) * ((h & 0xFFFF) / 65535.0 * 2.0 - 1.0)
@@ -206,6 +403,11 @@ class AmbientEngine:
         self.mel.add(float(midi_hz(note)), level, pan, attack, index)
         played["notes"].append((float(note), float(level), float(pan)))
         played["melody"] = float(note)
+
+        if not is_prompt:
+            self.halo.release()
+            if self.en["chord"]:
+                self._halo(rec, played)
 
         acc = float(ctrl.get("accent", 0.0))
         pb = self.cfg["playback"]
@@ -218,12 +420,39 @@ class AmbientEngine:
             played["accent"] = (cnote, acc * gain)
         return played
 
+    def _halo(self, rec: dict, played: dict) -> None:
+        """The other top-k candidates as high chord tones, louder the more
+        evenly the top k are split."""
+        hl = self.A["halo"]
+        ps = np.maximum(np.array(rec["topk"]["p"], float), 1e-9)
+        q = ps / ps.sum()
+        spread = float(-(q * np.log(q)).sum() / math.log(len(q))) if len(q) > 1 else 0.0
+        level = db(hl["gain_db"]) * spread ** float(hl["curve"])
+        alts = [(tid, p) for tid, p in zip(rec["topk"]["ids"], rec["topk"]["p"]) if tid != rec["id"]]
+        if level < db(-80) or not alts:
+            return
+        w = np.maximum(np.array([p for _, p in alts], float), 1e-9) ** float(hl["prob_gamma"])
+        w /= np.sqrt((w ** 2).sum())
+        lo, hi = int(hl["range"][0]), int(hl["range"][1])
+        attack = float(hl["attack_ms"]) / 1000
+        for r, ((tid, _), wi) in enumerate(zip(alts, w)):
+            hh = _mix32(int(tid) ^ 0x1B873593)
+            pc = self.harm.key.pitch_class(self.harm.snap(token_degree(tid), hh))
+            cands = [x for x in range(lo, hi + 1) if x % 12 == pc]
+            note = cands[(hh >> 4) % len(cands)]
+            pan = float(hl["pan_spread"]) * ((r + 2) // 2) / 3.0 * (1.0 if r % 2 else -1.0)
+            self.halo.add(float(midi_hz(note)), level * wi, pan, attack, float(hl["index"]))
+            played["notes"].append((float(note), float(level * wi), float(pan)))
+
     def release(self, final: bool = False) -> None:
         """Melody notes ring out on their own; final=True fades the pad."""
         self.ending = self.ending or final
 
     def resume(self) -> None:
+        """Live mode, a new prompt: back to the home key and first chord."""
         self.ending = False
+        self.harm.reset(self.samples)
+        self._revoice()
 
     def _chime_wave(self, note: float) -> np.ndarray:
         if note in self.chime_cache:
@@ -262,12 +491,13 @@ class AmbientEngine:
             return ctrl.get(name, (default, default))
 
         melody = self.mel.process(n)
+        halo = self.halo.process(n)
         chime = self._oneshots(n)
 
         if self.en["drones"]:
             a0 = np.array([c(f"band{b}", 0.5)[0] for b in range(self.n_bands)])
             a1 = np.array([c(f"band{b}", 0.5)[1] for b in range(self.n_bands)])
-            pad = self.pad.process(n, a0, a1, 0.0, 0.0)
+            pad = self.pad.process(n, a0, a1)
         else:
             pad = np.zeros((2, n))
 
@@ -285,10 +515,11 @@ class AmbientEngine:
             r = np.linspace(r0, r1, n, endpoint=False)
             send = float(e["send_min"]) + (float(e["send_max"]) - float(e["send_min"])) * r ** float(e["send_curve"])
             fbk = lambda x: e["feedback_min"] + (e["feedback_max"] - e["feedback_min"]) * x
-            src = melody + chime
+            src = melody + chime + float(e["halo_send"]) * halo
             echo = self.delay.process(src * send, self.delay_s, fbk(r0), fbk(r1))
             rsend = float(e["reverb_send"]) + float(bl["reverb_send"]) * b
-            verb = self.reverb.process(src * rsend + float(e["echo_to_reverb"]) * echo + float(e["pad_to_reverb"]) * pad)
+            verb = self.reverb.process(src * rsend + float(e["halo_to_reverb"]) * halo
+                                       + float(e["echo_to_reverb"]) * echo + float(e["pad_to_reverb"]) * pad)
             wet = db(e["wet_gain_db"]) * (echo + verb)
         else:
             echo = verb = wet = np.zeros((2, n))
@@ -300,11 +531,11 @@ class AmbientEngine:
                 f1 = 1.0
             pad = pad * np.linspace(self.fade, f1, n, endpoint=False)
             self.fade = f1
-        mix = (dry + chime + pad + wet) * db(self.cfg["master"]["gain_db"])
+        mix = (dry + halo + chime + pad + wet) * db(self.cfg["master"]["gain_db"])
         out = self.limiter.process(mix)
         self.samples += n
         if self.meter:
             rms = lambda x: float(np.sqrt(np.mean(x ** 2)))
-            self.meters.append((rms(dry), rms(chime), rms(pad), rms(echo), rms(verb),
+            self.meters.append((rms(dry), rms(halo), rms(chime), rms(pad), rms(echo), rms(verb),
                                 rms(out), float(np.abs(out).max())))
         return out.T

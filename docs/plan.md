@@ -174,7 +174,7 @@ take over later).
 
 Phases (stop after each):
 1. Melody, timbre, synced echo, over one held chord. Done 2026-11-23.
-2. Harmony: progression from drift, key changes, candidate halo, entropy as tension, pad follows the chord.
+2. Harmony: progression from drift, key changes, candidate halo, entropy as tension, pad follows the chord. Done 2026-11-23.
 3. Phrasing: cadences and rests, note lengths by token role, recall imitation.
 4. Live (`sonify live --style ambient`), OSC `/melody` and `/harmony`, README.
 
@@ -195,6 +195,32 @@ Phase 1 results (examples/ambient/, from the readout's saved traces):
   reads: echo bus -22.5 dB for loop, -25 for code and french, -28 to -30 for
   the others.
 - Offline ambient renders run at ~10x real time; readout renders unchanged.
+
+User, after phase 1: nothing sounds discordant, the sound is good as is, D
+dorian suits it; 2 tokens/s may be a little busy (phase 3's rests and short
+function words should help).
+
+Phase 2 results:
+- Drift above 0.6 is common (30-60% of tokens, none in the loop), so a
+  threshold would just change chords on a timer. Instead each generated
+  token's drift above 0.5 accumulates, and the chord moves on at a total of
+  1.5 once it has lasted 4 s. Result: 3-4 chord changes per prompt (about
+  every 8 s), none in the loop. Progression Dm G F C (i IV III VII).
+- Key changes at drift >= 0.985 (8 s apart at least), toggling home <-> a
+  fifth up: French at "météo" (the switch into French), "**Answer" and
+  "```python"; code at its first token and at the comment. None elsewhere.
+- Melody: sure tokens (entropy < 0.5) land on chord tones 100% of the time,
+  unsure ones 28-42% (chance is 3/7), so uncertainty is heard as notes off
+  the chord. Repeated text keeps its notes within a chord; across chords
+  and keys it is re-harmonised and transposed.
+- Halo level tracks entropy (r = 0.81-0.93 per prompt); about 10 dB under
+  the melody when the model is unsure, silent when it copies (French repeat).
+- Pad voice leading: the bass takes the root, the upper voices share the
+  other tones in whichever order moves least (common tones hold, 1-5
+  semitone steps), with no thirds below D3 and no minor 2nds or 9ths between
+  voices (all 32 chord-to-chord voicings checked). Crossfades of 1.5 s;
+  no crossfade ever reuses a sounding slot.
+- Roughness 0.038-0.056 (phase 1 0.048-0.066, readout 0.068-0.095).
 
 ## Phases
 

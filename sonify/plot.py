@@ -56,9 +56,12 @@ def plot_render(trace: dict, audio: np.ndarray, info: dict, path, title: str | N
 
     # 3. reach and drift
     a = ax[2]
-    for k, col, lab in (("reach", "C2", "reach (recall, detrended) -> echo send"),
-                        ("reach_abs", "C8", "reach_abs (context length) -> delay time"),
-                        ("drift", "C4", "drift (vs recent context) -> stereo jump / drone beating")):
+    ambient = "halo" in info.get("meter_names", ())
+    labels = (("reach", "C2", "reach (recall, detrended) -> echo send"),
+              ("reach_abs", "C8", "reach_abs (context length)" + ("" if ambient else " -> delay time")),
+              ("drift", "C4", "drift (vs recent context) -> " + ("chord / key changes" if ambient
+                                                                  else "stereo jump / drone beating")))
+    for k, col, lab in labels:
         if k in C:
             a.plot(tb, C[k], color=col, lw=1.4, label=lab)
     a.set_ylim(0, 1.05)
@@ -78,6 +81,18 @@ def plot_render(trace: dict, audio: np.ndarray, info: dict, path, title: str | N
     accs = [(on[i], pl["accent"][0]) for i, pl in info.get("played", []) if pl.get("accent")]
     if accs:
         a.plot(*np.array(accs).T, "k^", ms=5)
+    # chords (ambient): a label where each starts, a solid line at a key change
+    played = info.get("played", [])
+    if played and "chord" in played[0][1]:
+        top = max(n for _, pl in played for n, _, _ in pl["notes"]) + 2 if pts else 90
+        starts = [(on[played[0][0]], played[0][1]["chord"], None)]
+        starts += [(on[i], pl["chord"], pl["change"]) for i, pl in played if pl.get("change")]
+        for x, name, kind in starts:
+            if kind:
+                a.axvline(x, color="k" if kind == "key" else "0.6", lw=1.2 if kind == "key" else 0.8,
+                          ls="-" if kind == "key" else "--")
+            a.text(x, top, " " + name, fontsize=8, va="bottom", fontweight="bold" if kind == "key" else "normal")
+        a.set_ylim(top=top + 6)
     a.set_ylabel("notes (MIDI)")
 
     # 5. bus levels
