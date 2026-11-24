@@ -24,6 +24,7 @@ downloaded on first use. It runs on the CPU, which is faster than MPS here
 
 ```sh
 uv run sonify live                     # type prompts, hear them as they are generated
+uv run sonify live --style ambient     # the same, as ambient music (see "Ambient style")
 uv run sonify "The capital of France is" --live                       # one prompt, live
 uv run sonify "The capital of France is" --out out/france.wav --plot   # capture + render + PNG
 uv run sonify examples                 # the six contrast prompts -> examples/
@@ -57,7 +58,7 @@ attack and release.
 | **Attention reach** (how far back the most far-looking head in the late layers attends, corrected for context length) | **Echo**: ping-pong delay send, feedback and delay time, plus reverb send. | Echo swells when the model recalls something from far back: a name, a number, the source sentence of a translation, the previous turn of a loop. |
 | **Drift** (how far the mid-layer state moved from the running average of the last ~10 tokens) | **Stereo jumps** of the chord (only above 0.6) and faster **beating** between the drone copies. | Jumps at a switch: a new language, a new section, a new sentence. A loop freezes it (no movement at all). |
 
-## Ambient style (in progress)
+## Ambient style
 
 `--style ambient` plays the same signals as music instead of as a readout:
 a voice-led melody over a pad in D dorian, at 2 tokens/s with rests at
@@ -66,11 +67,12 @@ stop, a tempo-synced echo and a long reverb. Every setting is in
 [`ambient.toml`](ambient.toml), loaded on top of mapping.toml.
 
 ```sh
+uv run sonify live --style ambient           # type prompts, hear them as they are generated
 uv run sonify examples --style ambient       # the contrast set -> examples/ambient/ (from the saved traces)
 uv run sonify "The capital of France is" --style ambient --out out/france_ambient.wav --plot
 ```
 
-| Signal | Ambient so far |
+| Signal | Ambient |
 |---|---|
 | Chosen token | The melody note. A token always gets the same scale degree; the octave nearest the last note keeps the line close. Content words are held notes; function words ("the", "of", "is"), the rest of a split word and symbols are short, quiet notes that leave the held note ringing; spaces play nothing. |
 | Punctuation | `. ! ?` is a cadence: the melody lands on the tonic, the chord goes home, and a rest follows (two token lengths). `, ; :` and newlines are breaths (one token length; a blank line two). |
@@ -84,8 +86,13 @@ uv run sonify "The capital of France is" --style ambient --out out/france_ambien
 The notes panel of each plot marks held word notes (dots on the melody line),
 quotes (green circles), cadences (dotted green lines) and key changes (solid).
 
-Still to come: live mode with this style and OSC for the melody and harmony
-(docs/plan.md, "Ambient style").
+In live mode each prompt starts as an offline render does (home key and
+chord, the melody mid-range, nothing to recall), so `--timing played`
+re-renders it sample for sample, apart from the previous prompt's tail
+under its start. The default clock pace suits it; `--pace real` plays the whole answer as a
+fast flurry that then rings out. It adds three OSC messages for the melody,
+the harmony and the quotes (see OSC below). Design notes and measurements:
+docs/plan.md, "Ambient style".
 
 ## Listening guide: the contrast set
 
@@ -113,14 +120,16 @@ quits. Type `\n` for a newline in a prompt.
 
 Pacing (`[live].pace`):
 - `clock` (default) sounds like the offline renders: the prompt sweep, then
-  4 tokens/s. Generation runs at ~20 tokens/s and queues ahead; if it ever
-  falls behind, the clock waits for the next token rather than bunching up.
+  4 tokens/s (ambient: 2 tokens/s, with rests at punctuation). Generation
+  runs at ~20 tokens/s and queues ahead; if it ever falls behind, the clock
+  waits for the next token rather than bunching up.
 - `real` plays each token as soon as it is generated: a fast flurry, the
   model's own tempo.
 
-Each prompt's trace goes to `out/live/` with the time each token played, so
-`sonify render out/live/<trace>.jsonl --timing played --plot` gives the
-plot and a re-render of exactly what you heard (same samples, checked).
+Each prompt's trace goes to `out/live/` with the time each token played and
+the style, so `sonify render out/live/<trace>.jsonl --timing played --plot`
+gives the plot and a re-render of exactly what you heard (same samples,
+checked), in the style it played in.
 
 ### OSC
 
@@ -131,9 +140,12 @@ drive VCV Rack, SuperCollider or anything else alongside the built-in synth.
 | Address | Arguments | When |
 |---|---|---|
 | `/sonify/start` | prompt (s) | a prompt is sent |
-| `/sonify/token` | index (i), text (s), is_prompt (i), note (f, MIDI), p (f), entropy, surprisal, accent, drift, reach (f, 0-1) | each token, as its chord starts |
-| `/sonify/chord` | note, level, note, level, ... (f) | each token: the notes the synth plays, top candidate first |
+| `/sonify/token` | index (i), text (s), is_prompt (i), note (f, MIDI; -1 if the token plays no note), p (f), entropy, surprisal, accent, drift, reach (f, 0-1) | each token, as its chord starts |
+| `/sonify/chord` | note, level, note, level, ... (f) | each token: the notes the synth plays, top candidate first (ambient: the melody note, then the halo) |
 | `/sonify/accent` | level (f), note (f, MIDI) | a surprisal accent |
+| `/sonify/melody` | note (f, MIDI), level (f), role (s: `word` or `light`), hold (f, s) | ambient: each melody note. A word note rings until the next word note (hold 0); a light note is released after `hold` |
+| `/sonify/harmony` | chord (s, e.g. `Dm`), change (s: `start`, `chord`, `key` or `cadence`), key tonic (f, MIDI), pad notes (f, MIDI, bass first) | ambient: at each prompt's first token and whenever the chord or key changes |
+| `/sonify/recall` | note (f, MIDI), level (f), source index (i, the quoted token's `/sonify/token` index) | ambient: a quote, when it sounds (half a token after its token) |
 | `/sonify/ctl/<name>` | value (f, 0-1) | ~47 Hz: the smoothed controls the synth uses. `entropy`, `surprisal`, `drift`, `band0`-`band3`, `reach`, `reach0`-`reach3`, `reach_abs`, `far`, `attn_ent0`-`attn_ent3` |
 | `/sonify/end` | stop reason (s) | the answer ends |
 

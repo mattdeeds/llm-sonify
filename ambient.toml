@@ -128,6 +128,7 @@ harmonics = 10
 bright_min = 1.0                # lowpass, in harmonics, at activity 0 ...
 bright_max = 4.5                # ... and 1: a soft pad, never buzzy
 detune_cents = 5                # fixed chorus between the two copies
+fade_in_s = 0.8                 # live: a new prompt after the pad faded brings it back over ~this (a time constant)
 
 [ambient.echo]                  # reach -> a tempo-synced ping-pong and a long reverb
 delay_tokens = 1.5              # delay time in token lengths: a dotted eighth

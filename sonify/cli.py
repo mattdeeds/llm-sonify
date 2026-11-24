@@ -257,10 +257,15 @@ def cmd_render(argv: list[str]) -> int:
                    help="clock: [playback] rate; real: generation timestamps; played: as live mode played it")
     _style(p)
     args = p.parse_args(argv)
-    cfg = config.load(args.mapping, args.style)
+    tr = load_trace(args.trace)
+    style = args.style
+    if style is None:  # a live trace says which style played it
+        style = ((tr.get("end") or {}).get("play") or {}).get("style")
+        if style not in (None, "readout"):
+            print(f"style {style} (as played live; --style readout for the readout)")
+    cfg = config.load(args.mapping, style)
     if args.tokens_per_sec:
         cfg["playback"]["tokens_per_sec"], cfg["playback"]["bpm"] = args.tokens_per_sec, 0
-    tr = load_trace(args.trace)
     out = Path(args.out) if args.out else Path(args.trace).with_suffix(".wav")
     _render_and_save(tr, cfg, out, args.plot, args.timing)
     return 0

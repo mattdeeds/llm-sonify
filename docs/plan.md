@@ -178,7 +178,7 @@ Phases (stop after each):
 1. Melody, timbre, synced echo, over one held chord. Done 2026-11-23.
 2. Harmony: progression from drift, key changes, candidate halo, entropy as tension, pad follows the chord. Done 2026-11-23.
 3. Phrasing: cadences and rests, note lengths by token role, recall imitation. Done 2026-11-23.
-4. Live (`sonify live --style ambient`), OSC `/melody` and `/harmony`, README.
+4. Live (`sonify live --style ambient`), OSC `/melody` and `/harmony`, README. Done 2026-11-24.
 
 Phase 1 results (examples/ambient/, from the readout's saved traces):
 - D dorian, held chord D2 A2 F3 E4. Melody D4-A5, legato (each note fades
@@ -267,8 +267,68 @@ Phase 3 results:
 - Pad: 0-33 note changes per prompt, no crossfade ever takes a slot that is
   still sounding. A voice going back to a note still fading out now fades
   that slot back in (a safety net; it never happens in the examples).
-- Not yet: live mode's OSC `/sonify/token` sends the readout's note for
-  tokens that play nothing (phase 4).
+- Live mode's OSC `/sonify/token` sent the readout's note for tokens that
+  play nothing; phase 4 sends -1.
+
+User, after phase 3: not too busy; the quotes sound good (the loop's canon
+too); the cadences don't come too often.
+
+Phase 4 results (live and OSC):
+- Live mode needed no new path: the Player builds whichever engine the
+  style names. What changed:
+  - `resume()` (a new prompt) now restores a fresh engine's state: home key
+    and first chord with no hold timers running, the melody mid-range, no
+    recall history, the pad crossfading to its opening voicing. Before, it
+    reset the harmony's timers to the prompt's start, so live mode would
+    have held back changes an offline render makes (French's key change at
+    "météo", 1 s into the answer, needs `min_key_hold_s` to have passed).
+  - `warm()`: the chime waves (7 s each, ~10 ms to make) are made at start
+    for the 20 notes the chime can play (~54 MB), not in the callback. In
+    offline timing they were the slowest callbacks (64-92% of real time).
+  - `[ambient.pad].fade_in_s` 0.8: after a prompt's pad has faded, the next
+    prompt brings it back over ~1 s (the readout's drones take 50 ms).
+  - OSC: `/sonify/melody` (note, level, role, hold), `/sonify/harmony`
+    (chord, change, key tonic, pad notes; at each prompt's first token and
+    each change), `/sonify/recall` (note, level, source index), and -1 as
+    `/sonify/token`'s note for silent tokens. A quote's message goes out
+    when the quote sounds, half a token after its token, so the dispatcher
+    now holds events in a heap by DAC time instead of a FIFO.
+  - Traces record the style (`end.play.style`); `sonify render` uses it
+    unless `--style` says otherwise.
+- Verified (2026-11-24, Scarlett 4i4 out 1/2 recorded on loopback 5/6):
+  - Offline renders are bit-identical to before phase 4: the 6 readout and
+    the 6 ambient examples.
+  - France (clock, 40 tokens): live output == `render_trace(..., "played")`
+    sample for sample; the loopback matches it (-152 dB median residual)
+    except the 150 ms master fade-in.
+  - The French prompt, then the recall paragraph, as one session (clock, 48
+    tokens each): the first prompt is sample-identical to its re-render and
+    the whole 77.7 s loopback matches. OSC: 209 `/token` in order, each note
+    the played melody or -1 (103 silent); 106 `/melody` match the notes,
+    levels, roles and holds of each prompt's own offline render (the second
+    prompt's too, so `resume()` restores the state); 13 `/harmony` (each
+    prompt's start and every change); 23 `/recall` with the right notes and
+    sources, 249 ms after their token (expected 250, +-6 ms); `/token`
+    within 7 ms of `t_play`.
+  - Callback load (1024 frames, 86 ms latency): mean 31%, p99 47%, max 86%,
+    0 underflows (readout, phase 5: mean 20-35%, worst 47-122%).
+  - Real pace (France, 30 tokens, `--live --out --plot`): the recording and
+    `sonify render --timing played` (style taken from the trace) differ by
+    at most 1 LSB of dither.
+  - `uv run sonify live --style ambient` in a pseudo-terminal: Ctrl-C stops
+    the answer, the next prompt plays, Ctrl-D quits; no clicks.
+- Gotchas:
+  - The first session run had 4 audible glitches (0.2-0.3 s, callbacks up to
+    338%). The cause was the test harness: python-osc's
+    ThreadingOSCUDPServer, running inside the live process, starts a thread
+    per message (~900/s with the ctl stream). With the receiver in its own
+    process the same session is clean. Receive OSC in another process (VCV
+    Rack, a separate script), never inside sonify's. The phase 5 checks used
+    that harness too and were lucky.
+  - Sending SIGINT to the process group of `uv run sonify live` from a
+    script, with no terminal, delivers it twice (uv forwards it as well), so
+    one "Ctrl-C" quits. A real terminal is fine (checked in a pty); for
+    scripted tests, run `.venv/bin/sonify` or use a pty.
 
 ## Phases
 
@@ -278,4 +338,4 @@ Phase 3 results:
 4. Offline render of the contrast prompts, plots, listening notes. Done 2026-11-21.
 5. Live mode (sounddevice + OSC). Done 2026-11-23.
 6. Stretch, only when asked: SAE feature motifs; weights as wavetables.
-7. Ambient style, in four phases (above). Phases 1-3 done 2026-11-23.
+7. Ambient style, in four phases (above). Done 2026-11-24.

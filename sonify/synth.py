@@ -401,6 +401,9 @@ class Engine:
         """Live mode, a new prompt after an ending: drones and noise fade back in."""
         self.ending = False
 
+    def warm(self) -> None:
+        """Live mode, before playing: precompute what would be slow in the callback (nothing here)."""
+
     def _accent_wave(self, note: float) -> np.ndarray:
         if note in self.accent_cache:
             return self.accent_cache[note]

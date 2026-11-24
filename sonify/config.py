@@ -37,6 +37,7 @@ def load(path: str | Path | None = None, style: str | None = None) -> dict:
     if path is not None and Path(path).resolve() != DEFAULT_MAPPING:
         with open(path, "rb") as f:
             cfg = _merge(cfg, tomllib.load(f))
+    cfg["style"] = style or "readout"  # live mode records it in its traces
     return cfg
 
 

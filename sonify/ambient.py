@@ -1,8 +1,8 @@
 """Ambient style: the same signals as the readout engine, in a musical
 vocabulary. Same interface as synth.Engine (token / release / resume /
-process), so the Player, live mode, OSC, render and plots work unchanged.
-
-Phases 1-3 of docs/plan.md, "Ambient style":
+warm / process), so the Player, live mode, OSC, render and plots work
+unchanged. live.py sends what token() returns as OSC (/melody, /harmony,
+/recall). See docs/plan.md, "Ambient style":
 
 - harmony: a key (tonic + 7-note mode) and a chord from a progression of
            scale-degree roots. Drift sets the harmonic rhythm: each generated
@@ -370,7 +370,7 @@ class AmbientEngine:
         self.ending = False
         self.fade = 1.0
         self.fade_tau = float(cfg["master"]["end_fade_s"]) * self.sr
-        self.fadein_tau = 0.05 * self.sr
+        self.fadein_tau = float(p.get("fade_in_s", 0.05)) * self.sr  # live: the pad swells back for a new prompt
 
     # -------------------------------------------------------- harmony
     def _pad_voicing(self, current: list[int] | None) -> list[int]:
@@ -431,9 +431,13 @@ class AmbientEngine:
     def token(self, rec: dict, ctrl: dict, is_prompt: bool = False, gain: float = 1.0) -> dict:
         """A token onset. Returns what it played, as synth.Engine does
         ({"notes", "accent", "melody"}), plus "chord" (its name), "chord_pcs",
+        "key" (the tonic, MIDI), "pad" (the pad's notes, bass first),
         "change" ("chord", "key", "cadence" or None), "weight" and "pause"
-        (sonify/phrasing.py) and "recall" ((note, level, position) or None)."""
-        played = {"notes": [], "accent": None, "melody": None, "change": None, "recall": None}
+        (sonify/phrasing.py), "level" and "hold" (the melody note's level and,
+        for a light note, how long it is held; None for a held word note) and
+        "recall" ((note, level, source position, delay in s) or None)."""
+        played = {"notes": [], "accent": None, "melody": None, "change": None, "recall": None,
+                  "level": None, "hold": None}
         m = self.A["melody"]
         h = _mix32(int(rec["id"]) ^ 0x68E31DA4)
         e = float(ctrl.get("entropy", 0.0))
@@ -446,7 +450,7 @@ class AmbientEngine:
             p, w = None, "word"
             if self.samples - self.last_prompt_note < self.prompt_gap:
                 self.history[pos] = (*self._pick(rec, e, h, None), pan)  # for recall, unplayed
-                played.update(chord=self.harm.name(), chord_pcs=self.harm.chord_pcs(), weight="none", pause=None)
+                played.update(self._harmony(), weight="none", pause=None)
                 return played
             self.last_prompt_note = self.samples
         else:
@@ -459,7 +463,7 @@ class AmbientEngine:
                 played["change"] = self.harm.cadence(self.samples) or played["change"]
             if played["change"]:
                 self._revoice()
-        played.update(chord=self.harm.name(), chord_pcs=self.harm.chord_pcs(), weight=w, pause=p)
+        played.update(self._harmony(), weight=w, pause=p)
 
         note = None
         if w != "none":
@@ -476,14 +480,15 @@ class AmbientEngine:
                 level *= db(ph["light_gain_db"])
                 if m["legato"]:
                     self.mel.release((1,))
-                self.mel.add(float(midi_hz(note)), level, pan, attack, index, hold_s=float(ph["light_hold_ms"]) / 1000,
+                played["hold"] = float(ph["light_hold_ms"]) / 1000
+                self.mel.add(float(midi_hz(note)), level, pan, attack, index, hold_s=played["hold"],
                              release_s=float(ph["light_release_ms"]) / 1000, group=1)
             else:
                 if m["legato"]:
                     self.mel.release()
                 self.mel.add(float(midi_hz(note)), level, pan, attack, index)
             played["notes"].append((float(note), float(level), float(pan)))
-            played["melody"] = float(note)
+            played["melody"], played["level"] = float(note), float(level)
 
         if not is_prompt:
             self.halo.release()
@@ -522,10 +527,11 @@ class AmbientEngine:
         a, b = (int(x) for x in rc["range"])
         note = voice_lead(self.harm.key.pitch_class(deg), src_note + 12 * int(rc["octave"]), a, b, 0.5 * (a + b), 0.0)
         level = db(rc["gain_db"]) * ((r - thr) / (1.0 - thr)) ** float(rc["curve"]) * gain
+        delay = float(rc["offset_tokens"]) / self.rate
         self.recall.release()
         self.recall.add(float(midi_hz(note)), level, -src_pan, float(rc["attack_ms"]) / 1000, float(rc["index"]),
-                        delay_s=float(rc["offset_tokens"]) / self.rate)
-        played["recall"] = (float(note), float(level), k)
+                        delay_s=delay)
+        played["recall"] = (float(note), float(level), k, delay)
 
     def _halo(self, rec: dict, played: dict) -> None:
         """The other top-k candidates as high chord tones, louder the more
@@ -555,14 +561,31 @@ class AmbientEngine:
         """Melody notes ring out on their own; final=True fades the pad."""
         self.ending = self.ending or final
 
+    def _harmony(self) -> dict:
+        return {"chord": self.harm.name(), "chord_pcs": self.harm.chord_pcs(), "key": self.harm.key.tonic,
+                "pad": list(self.pad.note)}
+
     def resume(self) -> None:
-        """Live mode, a new prompt: back to the home key and first chord; a
-        new context, so nothing to recall."""
+        """Live mode, a new prompt: the state a fresh engine starts in (home
+        key, first chord, the melody mid-range, nothing to recall), so each
+        prompt plays as its offline render does. Echo and reverb ring on,
+        and the pad swells back in if it had faded (crossfading to the
+        opening voicing)."""
         self.ending = False
-        self.harm.reset(self.samples)
-        self._revoice()
+        self.harm.reset(-math.inf)
+        for b, note in enumerate(self._pad_voicing(None)):
+            self.pad.set(b, note)
         self.history.clear()
         self.prev_text = None
+        self.prev = self.center
+        self.last_prompt_note = -math.inf
+
+    def warm(self) -> None:
+        """Live mode: make every chime wave now (~10 ms each), not in the
+        audio callback. The chime sits an octave over a melody note."""
+        o = 12 * int(self.A["chime"]["octave"])
+        for note in range(self.lo, self.hi + 1):
+            self._chime_wave(float(note + o))
 
     def _chime_wave(self, note: float) -> np.ndarray:
         if note in self.chime_cache:

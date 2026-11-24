@@ -23,6 +23,9 @@ Each played record gets `t_play` (seconds from when the prompt was sent), so
 from __future__ import annotations
 
 import gc
+import heapq
+import itertools
+import math
 import multiprocessing as mp
 import queue
 import signal
@@ -39,7 +42,7 @@ import numpy as np
 from .bands import layer_bands
 from .features import Calibration, Normalizer, playback_rate
 from .phrasing import rest_tokens
-from .synth import Player, token_note
+from .synth import Player
 
 
 # ------------------------------------------------------------ generation
@@ -176,6 +179,8 @@ class Live:
         self.normalize = Normalizer(cal, cfg, self.n_layers)
         self.player = Player(cfg, len(layer_bands(cfg, self.n_layers)), self.normalize.ref.keys())
         self.player.on_event = self._on_event
+        self.player.eng.warm()
+        self._harmony_sent = None
         self.sr, self.N = self.player.sr, self.player.N
         warm = Player(cfg, len(layer_bands(cfg, self.n_layers)), self.normalize.ref.keys())
         for _ in range(8):  # first calls are slow (allocations, lazy init): not in the callback
@@ -268,43 +273,82 @@ class Live:
 
     def _on_event(self, kind: str, payload) -> None:  # called from Player.block, in the callback
         self.events.put((self._dac, kind, payload))
+        if kind == "token" and payload[2].get("recall"):  # ambient: a quote starts after its token
+            self.events.put((self._dac + payload[2]["recall"][3], "recall", payload[2]["recall"]))
 
     # ------------------------------------------------- dispatcher thread
+    def _stream_time(self) -> float:
+        try:
+            return self.stream.time if self.stream.active else math.inf
+        except Exception:
+            return math.inf
+
     def _dispatch(self) -> None:
-        while (item := self.events.get()) is not None:
-            dac, kind, payload = item
+        """Handle each event when its sound reaches the DAC. Events arrive in
+        render order, but a recall quote is due after the next tokens'
+        events may arrive, so they wait in a heap by DAC time."""
+        heap: list = []
+        seq = itertools.count()
+        while True:
+            wait = heap[0][0] - self._stream_time() if heap else None
+            if wait is None or wait > 0:
+                try:
+                    item = self.events.get(timeout=None if wait is None else min(wait, 1.0))
+                except queue.Empty:
+                    continue  # the first in the heap is due now
+                if item is None:
+                    return
+                heapq.heappush(heap, (item[0], next(seq), item[1], item[2]))
+                continue
+            _, _, kind, payload = heapq.heappop(heap)
             try:
-                if self.stream.active:
-                    wait = dac - self.stream.time
-                    if wait > 0:
-                        time.sleep(min(wait, 1.0))
-            except Exception:
-                pass
-            try:
-                if kind == "token":
-                    self.shown.put(payload)
-                    self._osc_token(*payload)
-                elif kind == "ctl" and self.osc:
-                    for name, v in payload.items():
-                        self.osc.send_message(f"{self.prefix}/ctl/{name}", float(v))
-                elif kind == "msg" and self.osc:
-                    self.osc.send_message(f"{self.prefix}/{payload[0]}", payload[1])
+                self._handle(kind, payload)
             except OSError:
                 pass  # nobody listening is fine
+
+    def _handle(self, kind: str, payload) -> None:
+        p = self.prefix if self.osc else ""
+        if kind == "token":
+            self.shown.put(payload)
+            self._osc_token(*payload)
+        elif not self.osc:
+            return
+        elif kind == "ctl":
+            for name, v in payload.items():
+                self.osc.send_message(f"{p}/ctl/{name}", float(v))
+        elif kind == "recall":
+            note, level, k, _ = payload
+            self.osc.send_message(f"{p}/recall", [float(note), float(level), int(k) - 2])  # k-2: the source's index
+        elif kind == "msg":
+            if payload[0] == "start":
+                self._harmony_sent = None
+            self.osc.send_message(f"{p}/{payload[0]}", payload[1])
 
     def _osc_token(self, rec: dict, ctrl: dict, played: dict) -> None:
         if not self.osc:
             return
         p = self.prefix
+        melody = played.get("melody")
         self.osc.send_message(f"{p}/token", [
             int(rec["i"]), rec["text"], int(rec["phase"] == "prompt"),
-            float(played["melody"] if played.get("melody") is not None else token_note(rec["id"], self.cfg)),
+            float(-1.0 if melody is None else melody),  # -1: this token plays no note (ambient)
             float(rec["p"]), float(ctrl["entropy"]), float(ctrl["surprisal"]), float(ctrl["accent"]),
             float(ctrl["drift"]), float(ctrl.get("reach", 0.0))])
         self.osc.send_message(f"{p}/chord", [float(x) for note, amp, _ in played["notes"] for x in (note, amp)])
         if played["accent"]:
             note, level = played["accent"]
             self.osc.send_message(f"{p}/accent", [float(level), float(note)])
+        if "pad" not in played:
+            return
+        # ambient: the melody note, and the harmony when it changes (and at each prompt's first token)
+        if melody is not None:
+            self.osc.send_message(f"{p}/melody", [float(melody), float(played["level"]), played["weight"],
+                                                  float(played["hold"] or 0.0)])
+        h = (played["chord"], played["key"], tuple(played["pad"]))
+        if played["change"] or h != self._harmony_sent:
+            self.osc.send_message(f"{p}/harmony", [played["chord"], played["change"] or "start", float(played["key"]),
+                                                   *(float(n) for n in played["pad"])])
+            self._harmony_sent = h
 
     # ------------------------------------------------------ one prompt
     def play(self, prompt: str, tail: bool = True) -> dict:
@@ -437,7 +481,7 @@ class Live:
         end.setdefault("n_gen", n_gen)
         end.setdefault("text", "".join(r["text"] for r in records if r["phase"] == "gen"))
         end["play"] = {"release": release_at - t_sent, "pace": lc["pace"], "tokens_per_sec": rate,
-                       "t_sent": t_sent, "device": self.device_name}
+                       "t_sent": t_sent, "device": self.device_name, "style": self.cfg.get("style", "readout")}
         load = np.array(self.loads[-int(max(1, (pl.t - t_sent) * self.sr / int(lc["blocksize"]))):] or [0.0])
         self.printer.note(
             f"\n  [{n_gen} tokens generated in {gen_s:.1f} s ({n_gen / max(gen_s, 1e-9):.0f}/s), "

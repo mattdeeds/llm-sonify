@@ -2,7 +2,7 @@
 title: llm-sonify: hear a local LLM think
 state: active
 detail: docs/plan.md
-updated: 2026-11-23
+updated: 2026-11-24
 ---
 
 Sonify Qwen3-0.6B's internals while it generates: entropy, surprisal, top-k,
@@ -12,15 +12,15 @@ they are generated (sounddevice + OSC out), `sonify "prompt" --out x.wav`
 renders offline, and `sonify examples` renders the six contrast prompts to
 examples/ (WAVs regenerate, not committed). The README has the mapping, a
 listening guide and the OSC addresses; docs/infographic.html is a one-page
-visual explainer. Now adding a second, musical style (`--style ambient`,
-ambient.toml) in four phases; phases 1-3 (melody and timbre; harmony from
-drift, chord tones, candidate halo; phrasing: cadences and rests at
-punctuation, short function words, recall quotes) are done. The readout
-stays the default and bit-identical.
+visual explainer. A second, musical style (`--style ambient`, ambient.toml)
+is done in all four phases: a voice-led melody in D dorian, harmony that
+moves with drift and comes home at full stops, a halo of the candidates,
+rests and light function words, quotes of recalled tokens, and live mode
+with OSC for melody, harmony and quotes. The readout stays the default and
+bit-identical.
 
 ## Next
-- [ ] Listen to examples/ambient/ (ambient phase 3: cadences, rests, quotes) #hands
-- [ ] Ambient phase 4: live mode, OSC /melody and /harmony, docs
+- [ ] Try `sonify live --style ambient` (ambient phase 4) #hands
 - [ ] Stretch goals (SAE feature motifs; weights as wavetables) only if asked
 
 ## Milestones
@@ -29,3 +29,4 @@ stays the default and bit-identical.
 - [x] 2026-11-21 Contrast renders in examples/
 - [x] 2026-11-23 Live mode on the Mac
 - [x] 2026-11-23 Mappings checked by ear in live mode
+- [x] 2026-11-24 Ambient style, live and offline
