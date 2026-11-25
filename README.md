@@ -181,11 +181,18 @@ Phase 2 (done): the graph runs in the browser. `web/js/engine.js` is a Web
 Worker with onnxruntime-web (WebGPU, or WASM on the CPU) and a JS port of the
 capture's per-token records. On this Mac, Chrome runs it at about 20
 tokens/s on WebGPU and 5 on WASM, and both match Python's onnxruntime token
-for token. No sound in the browser yet (phase 3).
+for token.
+
+Phase 3 (done): both sound engines in JavaScript (`web/js/sound/`), played by
+an AudioWorklet. They render the six examples the same as Python, sample for
+sample (no 16-bit sample differs; through Chrome's float32 audio path, a few
+hundred samples per minute are one step away). The bench page plays the last
+run in either style.
 
 ```sh
 uv run sonify web                      # serve web/ at http://localhost:8000/bench.html
-uv run python -m sonify.web_check      # headless Chrome vs Python -> examples/web-q8/check.md
+uv run python -m sonify.web_check      # the model: headless Chrome vs Python -> examples/web-q8/check.md
+uv run python -m sonify.sound_check    # the sound: JS and the worklet vs Python -> examples/web-q8/sound.md
 ```
 
 Numbers and decisions: [`docs/plan.md`](docs/plan.md), "Browser version".
@@ -203,7 +210,8 @@ live.py      generation process -> normalize -> schedule on the Player -> soundd
 plot.py      PNG: controls + token text + bus levels + spectrogram
 examples.py  the contrast set and its measurements
 onnx_model.py   the browser version's graph: model step + features as ONNX, quantizing, OnnxCapturer
-web.py, web/    the browser version: local server; engine.js (worker), capture.js (records), bench.html
+web.py, web/    the browser version: local server; engine.js (worker), capture.js (records), bench.html,
+                sound/ (the engines in JS and the AudioWorklet)
 cli.py       sonify ...
 ```
 

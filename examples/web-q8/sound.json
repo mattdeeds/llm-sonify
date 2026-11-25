@@ -1,0 +1,390 @@
+{
+ "js": {
+  "readout/confident": {
+   "seconds": 21.504,
+   "max_abs": 5.895006705003425e-13,
+   "max_abs_dbfs": -244.59031393200775,
+   "lsb_differ": 0,
+   "samples": 2064384,
+   "ctl_max_abs": 0.0,
+   "played_same": true,
+   "played_n": 67,
+   "first_played_diff": null,
+   "js_ms": 4878.943708,
+   "realtime_x": 4.407511397341993,
+   "limiter_js": {
+    "minGain": 1,
+    "clipped": 0
+   },
+   "limiter_py": {
+    "minGain": 1.0,
+    "clipped": 0
+   }
+  },
+  "readout/madeup": {
+   "seconds": 21.504,
+   "max_abs": 8.096023851322798e-13,
+   "max_abs_dbfs": -241.83456442094862,
+   "lsb_differ": 0,
+   "samples": 2064384,
+   "ctl_max_abs": 0.0,
+   "played_same": true,
+   "played_n": 80,
+   "first_played_diff": null,
+   "js_ms": 5314.0665,
+   "realtime_x": 4.046618535917832,
+   "limiter_js": {
+    "minGain": 0.8702946716871622,
+    "clipped": 0
+   },
+   "limiter_py": {
+    "minGain": 0.8702946716875317,
+    "clipped": 0
+   }
+  },
+  "readout/recall": {
+   "seconds": 21.504,
+   "max_abs": 1.0517489656969303e-12,
+   "max_abs_dbfs": -239.56175812802746,
+   "lsb_differ": 0,
+   "samples": 2064384,
+   "ctl_max_abs": 0.0,
+   "played_same": true,
+   "played_n": 161,
+   "first_played_diff": null,
+   "js_ms": 5404.174167,
+   "realtime_x": 3.9791463663980027,
+   "limiter_js": {
+    "minGain": 1,
+    "clipped": 0
+   },
+   "limiter_py": {
+    "minGain": 1.0,
+    "clipped": 0
+   }
+  },
+  "readout/code": {
+   "seconds": 21.504,
+   "max_abs": 6.624700787938309e-13,
+   "max_abs_dbfs": -243.5766746469381,
+   "lsb_differ": 0,
+   "samples": 2064384,
+   "ctl_max_abs": 0.0,
+   "played_same": true,
+   "played_n": 66,
+   "first_played_diff": null,
+   "js_ms": 4753.409042,
+   "realtime_x": 4.52391111515877,
+   "limiter_js": {
+    "minGain": 1,
+    "clipped": 0
+   },
+   "limiter_py": {
+    "minGain": 1.0,
+    "clipped": 0
+   }
+  },
+  "readout/french": {
+   "seconds": 21.504,
+   "max_abs": 5.159102312024544e-13,
+   "max_abs_dbfs": -245.7485171878058,
+   "lsb_differ": 0,
+   "samples": 2064384,
+   "ctl_max_abs": 0.0,
+   "played_same": true,
+   "played_n": 80,
+   "first_played_diff": null,
+   "js_ms": 4927.912083,
+   "realtime_x": 4.363714213608466,
+   "limiter_js": {
+    "minGain": 0.9326913733552828,
+    "clipped": 0
+   },
+   "limiter_py": {
+    "minGain": 0.932691373355226,
+    "clipped": 0
+   }
+  },
+  "readout/loop": {
+   "seconds": 21.504,
+   "max_abs": 6.078193504066576e-13,
+   "max_abs_dbfs": -244.3245095585976,
+   "lsb_differ": 0,
+   "samples": 2064384,
+   "ctl_max_abs": 0.0,
+   "played_same": true,
+   "played_n": 90,
+   "first_played_diff": null,
+   "js_ms": 4822.197125,
+   "realtime_x": 4.459378047511901,
+   "limiter_js": {
+    "minGain": 1,
+    "clipped": 0
+   },
+   "limiter_py": {
+    "minGain": 1.0,
+    "clipped": 0
+   }
+  },
+  "ambient/confident": {
+   "seconds": 53.00266666666667,
+   "max_abs": 1.8908485888147197e-14,
+   "max_abs_dbfs": -274.46686492468535,
+   "lsb_differ": 0,
+   "samples": 5088256,
+   "ctl_max_abs": 0.0,
+   "played_same": true,
+   "played_n": 67,
+   "first_played_diff": null,
+   "js_ms": 6675.8277499999995,
+   "realtime_x": 7.939489850777931,
+   "limiter_js": {
+    "minGain": 1,
+    "clipped": 0
+   },
+   "limiter_py": {
+    "minGain": 1.0,
+    "clipped": 0
+   }
+  },
+  "ambient/madeup": {
+   "seconds": 57.504,
+   "max_abs": 6.938893903907228e-16,
+   "max_abs_dbfs": -303.1741950569386,
+   "lsb_differ": 0,
+   "samples": 5520384,
+   "ctl_max_abs": 0.0,
+   "played_same": true,
+   "played_n": 80,
+   "first_played_diff": null,
+   "js_ms": 7420.967417000001,
+   "realtime_x": 7.748854936119172,
+   "limiter_js": {
+    "minGain": 1,
+    "clipped": 0
+   },
+   "limiter_py": {
+    "minGain": 1.0,
+    "clipped": 0
+   }
+  },
+  "ambient/recall": {
+   "seconds": 52.0,
+   "max_abs": 7.494005416219807e-16,
+   "max_abs_dbfs": -302.50571994719957,
+   "lsb_differ": 0,
+   "samples": 4992000,
+   "ctl_max_abs": 0.0,
+   "played_same": true,
+   "played_n": 161,
+   "first_played_diff": null,
+   "js_ms": 7063.2317920000005,
+   "realtime_x": 7.362069026093204,
+   "limiter_js": {
+    "minGain": 1,
+    "clipped": 0
+   },
+   "limiter_py": {
+    "minGain": 1.0,
+    "clipped": 0
+   }
+  },
+  "ambient/code": {
+   "seconds": 50.501333333333335,
+   "max_abs": 1.3513495877859327e-15,
+   "max_abs_dbfs": -297.38464573004654,
+   "lsb_differ": 0,
+   "samples": 4848128,
+   "ctl_max_abs": 0.0,
+   "played_same": true,
+   "played_n": 66,
+   "first_played_diff": null,
+   "js_ms": 6374.156125,
+   "realtime_x": 7.922826542522651,
+   "limiter_js": {
+    "minGain": 1,
+    "clipped": 0
+   },
+   "limiter_py": {
+    "minGain": 1.0,
+    "clipped": 0
+   }
+  },
+  "ambient/french": {
+   "seconds": 51.504,
+   "max_abs": 9.298117831235686e-16,
+   "max_abs_dbfs": -300.6320990896424,
+   "lsb_differ": 0,
+   "samples": 4944384,
+   "ctl_max_abs": 0.0,
+   "played_same": true,
+   "played_n": 80,
+   "first_played_diff": null,
+   "js_ms": 6807.669041,
+   "realtime_x": 7.565585178981381,
+   "limiter_js": {
+    "minGain": 1,
+    "clipped": 0
+   },
+   "limiter_py": {
+    "minGain": 1.0,
+    "clipped": 0
+   }
+  },
+  "ambient/loop": {
+   "seconds": 51.504,
+   "max_abs": 7.216449660063518e-16,
+   "max_abs_dbfs": -302.8335282709629,
+   "lsb_differ": 0,
+   "samples": 4944384,
+   "ctl_max_abs": 0.0,
+   "played_same": true,
+   "played_n": 90,
+   "first_played_diff": null,
+   "js_ms": 6590.063832999999,
+   "realtime_x": 7.815402294298233,
+   "limiter_js": {
+    "minGain": 1,
+    "clipped": 0
+   },
+   "limiter_py": {
+    "minGain": 1.0,
+    "clipped": 0
+   }
+  }
+ },
+ "worklet": {
+  "readout/confident": {
+   "maxAbs": 2.9788819966292124e-08,
+   "maxF32": 7.450580596923828e-09,
+   "f32Differ": 55,
+   "lsb": 126,
+   "samples": 2059584,
+   "ms": 3575.164999961853,
+   "seconds": 21.504,
+   "played": 67,
+   "ua": "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) HeadlessChrome/158.0.0.0 Safari/537.36"
+  },
+  "readout/madeup": {
+   "maxAbs": 2.9800492074016915e-08,
+   "maxF32": 1.4901161193847656e-08,
+   "f32Differ": 103,
+   "lsb": 156,
+   "samples": 2059584,
+   "ms": 3446.804999947548,
+   "seconds": 21.504,
+   "played": 80,
+   "ua": "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) HeadlessChrome/158.0.0.0 Safari/537.36"
+  },
+  "readout/recall": {
+   "maxAbs": 2.9717873606394107e-08,
+   "maxF32": 1.4901161193847656e-08,
+   "f32Differ": 74,
+   "lsb": 148,
+   "samples": 2059584,
+   "ms": 3809.4700000286102,
+   "seconds": 21.504,
+   "played": 161,
+   "ua": "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) HeadlessChrome/158.0.0.0 Safari/537.36"
+  },
+  "readout/code": {
+   "maxAbs": 2.9787488142751783e-08,
+   "maxF32": 1.862645149230957e-09,
+   "f32Differ": 39,
+   "lsb": 144,
+   "samples": 2059584,
+   "ms": 3381.8550000190735,
+   "seconds": 21.504,
+   "played": 66,
+   "ua": "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) HeadlessChrome/158.0.0.0 Safari/537.36"
+  },
+  "readout/french": {
+   "maxAbs": 2.9796539902093855e-08,
+   "maxF32": 1.4901161193847656e-08,
+   "f32Differ": 26,
+   "lsb": 151,
+   "samples": 2059584,
+   "ms": 3405.789999961853,
+   "seconds": 21.504,
+   "played": 80,
+   "ua": "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) HeadlessChrome/158.0.0.0 Safari/537.36"
+  },
+  "readout/loop": {
+   "maxAbs": 2.9755157671118582e-08,
+   "maxF32": 1.4901161193847656e-08,
+   "f32Differ": 63,
+   "lsb": 142,
+   "samples": 2059584,
+   "ms": 3482.2400000095367,
+   "seconds": 21.504,
+   "played": 90,
+   "ua": "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) HeadlessChrome/158.0.0.0 Safari/537.36"
+  },
+  "ambient/confident": {
+   "maxAbs": 2.9798502110267577e-08,
+   "maxF32": 1.4901161193847656e-08,
+   "f32Differ": 8,
+   "lsb": 224,
+   "samples": 5083456,
+   "ms": 6252.5199999809265,
+   "seconds": 53.00266666666667,
+   "played": 67,
+   "ua": "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) HeadlessChrome/158.0.0.0 Safari/537.36"
+  },
+  "ambient/madeup": {
+   "maxAbs": 2.9666513801096528e-08,
+   "maxF32": 0,
+   "f32Differ": 0,
+   "lsb": 348,
+   "samples": 5515584,
+   "ms": 6529.560000061989,
+   "seconds": 57.504,
+   "played": 80,
+   "ua": "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) HeadlessChrome/158.0.0.0 Safari/537.36"
+  },
+  "ambient/recall": {
+   "maxAbs": 2.977298996231781e-08,
+   "maxF32": 0,
+   "f32Differ": 0,
+   "lsb": 258,
+   "samples": 4987200,
+   "ms": 6046.740000009537,
+   "seconds": 52,
+   "played": 161,
+   "ua": "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) HeadlessChrome/158.0.0.0 Safari/537.36"
+  },
+  "ambient/code": {
+   "maxAbs": 2.960454159595116e-08,
+   "maxF32": 0,
+   "f32Differ": 0,
+   "lsb": 248,
+   "samples": 4843328,
+   "ms": 5473.674999952316,
+   "seconds": 50.501333333333335,
+   "played": 66,
+   "ua": "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) HeadlessChrome/158.0.0.0 Safari/537.36"
+  },
+  "ambient/french": {
+   "maxAbs": 2.920788444438216e-08,
+   "maxF32": 0,
+   "f32Differ": 0,
+   "lsb": 256,
+   "samples": 4939584,
+   "ms": 5869.240000009537,
+   "seconds": 51.504,
+   "played": 80,
+   "ua": "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) HeadlessChrome/158.0.0.0 Safari/537.36"
+  },
+  "ambient/loop": {
+   "maxAbs": 2.8072003610546403e-08,
+   "maxF32": 0,
+   "f32Differ": 0,
+   "lsb": 256,
+   "samples": 4939584,
+   "ms": 5727.870000004768,
+   "seconds": 51.504,
+   "played": 90,
+   "ua": "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) HeadlessChrome/158.0.0.0 Safari/537.36"
+  }
+ }
+}

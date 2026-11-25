@@ -3,8 +3,12 @@
 // sonify/web_check.py drives:
 //   await bench.load("webgpu")                     -> ready info
 //   await bench.run(prompt, {maxNew, force})       -> {header, records, end}
+import { SoundOut, loadBundle } from "./sound/client.js";
+
 const $ = (id) => document.getElementById(id);
 let worker = null, pending = null, ready = null;
+let lastTrace = null, sound = null, bundle = null, lit = null;
+const spans = new Map(); // record index -> its span in #out
 
 function startWorker() {
   if (worker) worker.terminate();
@@ -34,6 +38,7 @@ function onMessage(m) {
   } else if (m.type === "header") {
     pending.trace = { header: m.header, records: [], end: null };
     $("out").innerHTML = "";
+    spans.clear();
     const p = document.createElement("span");
     p.className = "prompt";
     p.textContent = m.header.prompt;
@@ -46,6 +51,7 @@ function onMessage(m) {
       const h = Math.min(1, m.rec.entropy / 4);
       s.style.color = `color-mix(in oklab, var(--sure) ${(1 - h) * 100}%, var(--unsure))`;
       s.title = `H ${m.rec.entropy.toFixed(2)}  p ${m.rec.p.toFixed(2)}`;
+      spans.set(m.rec.i, s);
       $("out").append(s);
     }
   } else if (m.type === "end") {
@@ -60,6 +66,8 @@ function onMessage(m) {
       + `${(m.end.n_gen / genS).toFixed(1)} tokens/s, median step ${med.toFixed(1)} ms, stop: ${m.end.stop_reason}`;
     $("stop").disabled = true;
     $("run").disabled = false;
+    lastTrace = t;
+    $("play").disabled = false;
     pending.resolve(t);
     pending = null;
   } else if (m.type === "tokens") {
@@ -97,6 +105,36 @@ const bench = {
 };
 window.bench = bench;
 
+// Sound: the last run, rendered live by the worklet (one AudioContext per style).
+async function play() {
+  const style = $("style").value;
+  bundle = bundle ?? await loadBundle(new URL("model/sound.json", location.href).href);
+  if (sound && sound.style !== style) await hush();
+  if (!sound) {
+    $("status").textContent = `starting the ${style} engine ...`;
+    sound = await SoundOut.create(bundle, style, { onPlayed: (m) => {
+      lit?.classList.remove("now");
+      lit = spans.get(m.i) ?? lit;
+      lit?.classList.add("now");
+    } });
+  }
+  await sound.ctx.resume();
+  const s = sound.playTrace(lastTrace);
+  $("hush").disabled = false;
+  $("status").textContent = `playing (${style}, ${s.seconds.toFixed(0)} s)`;
+}
+
+async function hush() {
+  if (!sound) return;
+  const s = sound;
+  sound = null;
+  await s.close();
+  lit?.classList.remove("now");
+  $("hush").disabled = true;
+}
+
 $("load").onclick = () => bench.load($("ep").value).catch(() => {});
+$("play").onclick = () => play().catch((e) => fail(String(e)));
+$("hush").onclick = () => hush();
 $("run").onclick = () => bench.run($("prompt").value, { maxNew: Number($("maxNew").value) }).catch(() => {});
 $("stop").onclick = () => bench.stop();

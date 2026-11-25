@@ -13,3 +13,4 @@ examples/onnx-*/*
 !examples/onnx-*/compare.*
 !examples/onnx-*/summary.*
 web/model/
+web/test/data/

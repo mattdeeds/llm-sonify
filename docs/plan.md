@@ -515,6 +515,54 @@ Phases (stop after each):
   - For phase 4: WASM threads need cross-origin isolation, and GitHub Pages
     can't set headers (a service worker such as coi-serviceworker can;
     otherwise WASM runs single-threaded, slower, not measured yet).
+- User, after browser phase 2: glad the WASM backend keeps up.
+
+### Browser phase 3 results (the sound in JavaScript)
+
+- `web/js/sound/`: `dsp.js` (helpers, PingPong, FDNReverb, Limiter, noise),
+  `readout.js` (synth.py's ChordVoices, Drones, Engine), `ambient.js`
+  (Key, Harmony, Mallets, Pad, AmbientEngine), `phrasing.js`,
+  `features.js` (pre_signals, Normalizer, token_onsets, ControlTrack),
+  `player.js` (Player, render_trace), `processor.js` (the AudioWorklet:
+  the Player on the audio thread, 256-sample engine blocks handed out 128
+  frames at a time) and `client.js` (main thread: normalize, schedule,
+  play). Pure ES modules, so the same code runs in Node for the checks.
+  A line-by-line port in float64 that keeps numpy's operation order where
+  it matters: `linspace` as `i * step + start`, numpy's pairwise summation
+  for sums and means (checked against np.sum: 300 of 300 at every length),
+  `array ** 2` as `x * x`, scipy's lfilter recursion.
+- `sonify web` also writes `web/model/sound.json` (1.1 MB): both styles'
+  merged config, the layer bands, the calibration reduced to what the
+  Normalizer reads (per-layer median/IQR, the reach trend, each
+  pre-signal's sorted calibration values), numpy's noise for the 16 accent
+  clicks, and the limiter's initial filter state (scipy's lfilter_zi).
+- Randomness: the readout's hiss comes from numpy's generator, which the
+  browser can't reproduce; it uses its own (xoshiro128** + Box-Muller),
+  statistically the same. The check feeds numpy's stream to the JS engine
+  instead, so the comparison covers everything. The ambient engine has no
+  randomness. Python is unchanged.
+- The check (`python -m sonify.sound_check`, `examples/web-q8/sound.md`),
+  the six example traces in both styles:
+  - JS (Node) vs `synth.render_trace`: max |difference| 5e-13 to 1.1e-12
+    (readout) and 7e-16 to 1.9e-14 (ambient), no 16-bit sample differs, the
+    normalized controls are bit-identical and every note event is the same.
+  - Through the AudioWorklet in headless Chrome (OfflineAudioContext) vs
+    the Node render: within float32 rounding (max 3e-8). Ambient: 5 of 6
+    exactly the float32 rounding of the Node render, one with 8 samples a
+    float32 step away; readout 26-103 samples (of ~2M) a step away: V8's
+    maths functions differ slightly between Node 22 (V8 12.4) and Chrome
+    158. Because the browser's output is float32, 126-348 samples per render
+    land one 16-bit step away from the float64 render.
+  - Speed: Node 4-4.5x real time (readout), 7.4-7.9x (ambient); in Chrome's
+    worklet 5.6-6.4x and 8.5-9.2x, so the audio thread needs ~11-18% of a
+    core.
+- The bench page has Play (ambient or readout) and Silence: the last run,
+  scheduled as `sonify render` would (clock pace) and played live by the
+  worklet, with the sounding token highlighted. Headless Chrome: both
+  styles start, played events arrive in time, no errors.
+- To watch in phase 4: the engines allocate their block buffers each
+  block (garbage on the audio thread); the ambient worklet precomputes its
+  20 chime waves at start (~54 MB, under a second).
 
 ## Phases
 
@@ -525,4 +573,4 @@ Phases (stop after each):
 5. Live mode (sounddevice + OSC). Done 2026-11-23.
 6. Stretch, only when asked: SAE feature motifs; weights as wavetables.
 7. Ambient style, in four phases (above). Done 2026-11-24.
-8. Browser version, in four phases (above). Phase 1 done 2026-11-25 (q8 chosen), phase 2 done 2026-11-25.
+8. Browser version, in four phases (above). Phases 1-3 done 2026-11-25 (q8; the model in the browser; the sound in JS).

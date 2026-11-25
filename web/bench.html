@@ -30,12 +30,14 @@
   #out .prompt { color: var(--muted); }
   #stats { font: 13px/1.6 ui-monospace, Menlo, monospace; color: var(--muted); white-space: pre-wrap; }
   #status { font-size: 13px; color: var(--muted); }
+  #out span.now { background: color-mix(in oklab, var(--accent) 22%, transparent); border-radius: 3px; }
+  code { font: 13px ui-monospace, Menlo, monospace; }
 </style>
 </head>
 <body>
 <main>
   <h1>llm-sonify bench</h1>
-  <p class="sub">Browser phase 2: Qwen3-0.6B (8-bit ONNX graph with the trace features) in onnxruntime-web, one record per token. No sound yet.</p>
+  <p class="sub">Qwen3-0.6B (8-bit ONNX graph with the trace features) in onnxruntime-web, one record per token. Play renders the last run with the JS sound engines in an AudioWorklet, as <code>sonify render</code> would (clock pace).</p>
   <div class="row">
     <label>Backend <select id="ep"><option value="webgpu">WebGPU</option><option value="wasm">WASM (CPU)</option></select></label>
     <button id="load" class="primary">Load model</button>
@@ -47,6 +49,9 @@
     <label>Tokens <input id="maxNew" type="number" value="32" min="1" max="512" style="width: 5em"></label>
     <button id="run" disabled>Run</button>
     <button id="stop" disabled>Stop</button>
+    <label>Sound <select id="style"><option value="ambient">ambient</option><option value="readout">readout</option></select></label>
+    <button id="play" disabled>Play</button>
+    <button id="hush" disabled>Silence</button>
   </div>
   <div id="out"></div>
   <p id="stats"></p>

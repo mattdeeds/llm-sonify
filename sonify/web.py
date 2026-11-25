@@ -11,9 +11,11 @@ from __future__ import annotations
 import functools
 import http.server
 import json
+import math
 import os
 import shutil
 
+from . import config
 from .config import PROJECT_DIR, variant
 
 WEB_DIR = PROJECT_DIR / "web"
@@ -58,7 +60,62 @@ def build_model_dir(cfg: dict, quant: str = "q8") -> dict:
                                 "massive_dims", "far_tokens", "drift_depth", "drift_layer", "inputs", "outputs")},
     }
     (MODEL_DIR / "manifest.json").write_text(json.dumps(manifest, indent=1))
+    bundle = sound_bundle(mid, meta["n_layers"], manifest["variant"])
+    (MODEL_DIR / "sound.json").write_text(json.dumps(bundle))
     return manifest
+
+
+def sound_bundle(model_id: str, n_layers: int, trace_variant: str | None = None) -> dict:
+    """What the JS sound engines need (web/js/sound/): both styles' merged
+    config, the layer bands, the calibration reduced to what the Normalizer
+    reads (per-layer median/IQR, the reach trend, each pre-signal's sorted
+    calibration values), numpy's noise for each accent click, and the
+    limiter's initial filter state."""
+    import numpy as np
+    from scipy.signal import lfilter_zi
+
+    from .bands import layer_bands
+    from .features import Calibration, Normalizer
+
+    styles = {s: config.load(style=s) for s in config.STYLES}
+    base = styles["readout"]
+    for name, c in styles.items():
+        for key in ("features", "layers"):
+            if c[key] != base[key]:
+                raise ValueError(f"style {name} changes [{key}]; the browser shares one Normalizer")
+    cal = Calibration.load(model_id, variant=config.calibration_variant(trace_variant, base))
+    norm = Normalizer(cal, base, n_layers)
+    med, iqr = cal.layer_stats("layer_delta")
+    emed, eiqr = cal.layer_stats("attn_entropy")
+    src = base["features"]["reach_source"]
+    a, b, sc = cal.reach_trend(src)
+
+    c, acc, sr = base["chord"], base["accent"], int(base["synth"]["sample_rate"])
+    nclick = int(acc["click_ms"] * sr / 1000)
+    clicks = {}
+    for deg in range(len(c["scale"]) * int(c["octaves"]) + 1):
+        octv, step = divmod(deg, len(c["scale"]))
+        note = float(c["base_note"]) + 12.0 * octv + float(c["scale"][step]) + 12.0 * float(acc["octave"])
+        seed = int(note * 100)
+        clicks[str(seed)] = np.random.default_rng(seed).standard_normal(nclick).tolist()
+    zi = {}
+    for name, cfg in styles.items():
+        m = cfg["master"]
+        k = math.exp(-1.0 / (m["release_ms"] * int(cfg["synth"]["sample_rate"]) / 1000))
+        zi[name] = float(lfilter_zi(np.array([1.0 - k]), np.array([1.0, -k]))[0])
+    return {
+        "styles": styles,
+        "bands": [list(x) for x in layer_bands(base, n_layers)],
+        "calibration": {
+            "model": model_id, "massive_dims": cal.meta["massive_dims"],
+            "layer_delta": {"med": med.tolist(), "iqr": iqr.tolist()},
+            "attn_entropy": {"med": emed.tolist(), "iqr": eiqr.tolist()},
+            "reach": {"source": src, "a": a.tolist(), "b": b.tolist(), "s": sc.tolist()},
+            "ref": {k: v.tolist() for k, v in norm.ref.items()},
+        },
+        "clicks": clicks,
+        "limiter_zi": zi,
+    }
 
 
 class _Handler(http.server.SimpleHTTPRequestHandler):
