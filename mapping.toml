@@ -7,6 +7,8 @@ id = "Qwen/Qwen3-0.6B"      # any HF causal LM that returns hidden states + atte
 device = "cpu"              # "cpu" or "mps"; CPU measured faster on the M3 Pro (25.8 vs 20.8 tok/s)
 dtype = "float32"
 prompt_format = "raw"       # "raw" = plain continuation; "chat" = chat template, thinking off
+onnx = ""                   # "q4", "q8", "fp32": run the browser version's graph (sonify export-onnx) instead
+onnx_calibration = "pytorch"  # its traces are normalized against PyTorch's calibration ("own": calibration/<model>.onnx-<q>.*, from `sonify calibrate --onnx q8`)
 
 [capture]
 max_new_tokens = 64

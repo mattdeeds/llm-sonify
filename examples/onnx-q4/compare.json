@@ -1,0 +1,151 @@
+{
+ "label": "q4",
+ "file": "",
+ "own_calibration": false,
+ "rows": {
+  "confident": {
+   "n_gen": 64,
+   "top1": 0.9375,
+   "kl": 0.08603570610284805,
+   "controls": {
+    "entropy": 0.04529363458806818,
+    "surprisal": 0.053045099431818184,
+    "drift": 0.05330588600852272,
+    "band0": 0.028847434303977272,
+    "band1": 0.07525634765625,
+    "band2": 0.10675048828125,
+    "band3": 0.04554887251420455,
+    "reach": 0.04794034090909091,
+    "far": 0.010819868607954548,
+    "attn_ent": 0.06100047718394887
+   },
+   "note": 0.796875,
+   "chord": 0.796875,
+   "quotes_ref": 8,
+   "quotes_got": 5,
+   "quotes_same": 1,
+   "first_diff": 1,
+   "free_text": " Paris, and the capital of Italy is Rome. The capital of Spain is Madrid. The capital of Portugal is Cape Town. The capital of Brazil is Brasília. The capital of India is New Delhi. The capital of China is Beijing. The capital of Egypt is Cairo. The capital of Japan is Tokyo. The capital"
+  },
+  "madeup": {
+   "n_gen": 64,
+   "top1": 0.75,
+   "kl": 0.16378197073936462,
+   "controls": {
+    "entropy": 0.04712468927556819,
+    "surprisal": 0.061368075284090905,
+    "drift": 0.044777610085227265,
+    "band0": 0.04168146306818182,
+    "band1": 0.04971036044034091,
+    "band2": 0.06488037109375,
+    "band3": 0.04897238991477272,
+    "reach": 0.06068004261363637,
+    "far": 0.017361727627840905,
+    "attn_ent": 0.04164262251420455
+   },
+   "note": 0.953125,
+   "chord": 0.71875,
+   "quotes_ref": 4,
+   "quotes_got": 5,
+   "quotes_same": 4,
+   "first_diff": 2,
+   "free_text": " the first to win the Nobel Prize in Underwater Basket Weaving. The Nobel Prize in Underwater Basket Weaving is a prize awarded to the winner of the annual Underwater Basket Weaving Contest. The contest is held in the summer, and the winner of the contest is the only one who can be awarded the prize"
+  },
+  "recall": {
+   "n_gen": 64,
+   "top1": 0.796875,
+   "kl": 0.1845187544822693,
+   "controls": {
+    "entropy": 0.05450439453125,
+    "surprisal": 0.07882412997159091,
+    "drift": 0.06513560901988637,
+    "band0": 0.02854225852272726,
+    "band1": 0.06673916903409091,
+    "band2": 0.10479736328125,
+    "band3": 0.08587646484375,
+    "reach": 0.06918612393465909,
+    "far": 0.012295809659090906,
+    "attn_ent": 0.02771412242542614
+   },
+   "note": 0.890625,
+   "chord": 0.984375,
+   "quotes_ref": 13,
+   "quotes_got": 8,
+   "quotes_same": 6,
+   "first_diff": 6,
+   "free_text": " Theodora Vance. She asked me, \"What do you think of her?\" I said, \"I think she's a good neighbour. She's a good person. I think she's a good neighbour. I think she's a good neighbour. I think she's a good neighbour. I think she's a"
+  },
+  "code": {
+   "n_gen": 64,
+   "top1": 0.9375,
+   "kl": 0.06255147606134415,
+   "controls": {
+    "entropy": 0.04661976207386364,
+    "surprisal": 0.06271639737215909,
+    "drift": 0.03328635475852273,
+    "band0": 0.026356090198863636,
+    "band1": 0.040610573508522735,
+    "band2": 0.061728737571022735,
+    "band3": 0.052101828835227265,
+    "reach": 0.028403542258522735,
+    "far": 0.011324795809659092,
+    "attn_ent": 0.0214691162109375
+   },
+   "note": 0.671875,
+   "chord": 0.5,
+   "quotes_ref": 5,
+   "quotes_got": 5,
+   "quotes_same": 4,
+   "first_diff": 41,
+   "free_text": "\n    if n == 0:\n        return 0\n    elif n == 1:\n        return 1\n    else:\n        return fibonacci(n-1) + fibonacci(n-2)\n\ndef main():\n    print(fibonacci(5))\n\nif __name__ == \"__main__\":\n    main()\n\nif"
+  },
+  "french": {
+   "n_gen": 64,
+   "top1": 0.890625,
+   "kl": 0.09894038736820221,
+   "controls": {
+    "entropy": 0.053638805042613646,
+    "surprisal": 0.06191739169034091,
+    "drift": 0.04285777698863637,
+    "band0": 0.04007235440340909,
+    "band1": 0.07998934659090909,
+    "band2": 0.0884676846590909,
+    "band3": 0.04409512606534091,
+    "reach": 0.04327947443181818,
+    "far": 0.011896306818181823,
+    "attn_ent": 0.021555120294744316
+   },
+   "note": 0.90625,
+   "chord": 0.9375,
+   "quotes_ref": 18,
+   "quotes_got": 21,
+   "quotes_same": 15,
+   "first_diff": 0,
+   "free_text": " The weather is beautiful today, so we go to the beach.\nAnswer:\n\nA. The weather is beautiful today, so we go to the beach.\nB. The weather is beautiful today, so we go to the beach.\nC. The weather is beautiful today, so we go to the beach.\nD. The weather"
+  },
+  "loop": {
+   "n_gen": 64,
+   "top1": 1.0,
+   "kl": 0.01666405238211155,
+   "controls": {
+    "entropy": 0.030323375355113633,
+    "surprisal": 0.019675514914772728,
+    "drift": 0.00421142578125,
+    "band0": 0.04165371981534091,
+    "band1": 0.04661421342329544,
+    "band2": 0.052001953125,
+    "band3": 0.042236328125,
+    "reach": 0.025340687144886367,
+    "far": 0.01134144176136364,
+    "attn_ent": 0.028550581498579558
+   },
+   "note": 0.953125,
+   "chord": 1.0,
+   "quotes_ref": 48,
+   "quotes_got": 50,
+   "quotes_same": 22,
+   "first_diff": null,
+   "free_text": " merrily, merrily, merrily, merrily, merrily, merrily, merrily, merrily, merrily, merrily, merrily, merrily, merrily, merrily, merrily, merrily,"
+  }
+ }
+}

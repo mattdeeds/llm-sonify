@@ -606,11 +606,12 @@ def render_trace(trace: dict, cfg: dict, cal=None, mode: str = "clock", meter: b
     """Trace -> (audio [N, 2] float, info). info holds the per-token normalized
     controls, onsets, block times and the smoothed controls at block edges.
     mode: the timing, see features.token_onsets (clock, real, played)."""
+    from . import config
     from .bands import layer_bands
     from .features import Calibration, Normalizer, playback_rate, token_onsets
 
     h, recs = trace["header"], trace["records"]
-    cal = cal or Calibration.load(h["model"])
+    cal = cal or Calibration.load(h["model"], variant=config.calibration_variant(h.get("variant"), cfg))
     n_bands = len(layer_bands(cfg, h["n_layers"]))
     norm = Normalizer(cal, cfg, h["n_layers"])(recs, h)
     onsets = token_onsets(recs, cfg, mode)

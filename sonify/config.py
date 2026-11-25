@@ -43,3 +43,16 @@ def load(path: str | Path | None = None, style: str | None = None) -> dict:
 
 def model_slug(model_id: str) -> str:
     return model_id.replace("/", "__")
+
+
+def variant(cfg: dict) -> str | None:
+    """"onnx-q8" etc. when [model].onnx picks the browser version's graph."""
+    q = cfg["model"].get("onnx")
+    return f"onnx-{q}" if q else None
+
+
+def calibration_variant(trace_variant: str | None, cfg: dict) -> str | None:
+    """Which calibration a trace from `trace_variant` is normalized against:
+    PyTorch's (None) unless [model].onnx_calibration = "own"."""
+    own = cfg["model"].get("onnx_calibration", "pytorch") == "own"
+    return trace_variant if own else None

@@ -34,6 +34,22 @@ def _round(x, nd: int = 5):
     return x
 
 
+def eos_ids(tok, generation_config) -> set[int]:
+    eos = generation_config.eos_token_id
+    eos = [eos] if isinstance(eos, int) else list(eos or [])
+    if tok.eos_token_id is not None:
+        eos.append(tok.eos_token_id)
+    return set(eos)
+
+
+def make_capturer(cfg: dict) -> "Capturer":
+    """PyTorch, or the browser version's ONNX graph when [model].onnx is set."""
+    if cfg["model"].get("onnx"):
+        from .onnx_model import OnnxCapturer
+        return OnnxCapturer(cfg)
+    return Capturer(cfg)
+
+
 def _find_final_norm(model) -> torch.nn.Module:
     base = model.base_model
     for name in FINAL_NORM_NAMES:
@@ -76,11 +92,8 @@ class Capturer:
         self.final_norm = _find_final_norm(self.model)
         self.final_norm.register_forward_hook(self._grab_norm)
 
-        eos = self.model.generation_config.eos_token_id
-        eos = [eos] if isinstance(eos, int) else list(eos or [])
-        if self.tok.eos_token_id is not None:
-            eos.append(self.tok.eos_token_id)
-        self.eos_ids = set(eos)
+        self.eos_ids = eos_ids(self.tok, self.model.generation_config)
+        self.variant = None  # e.g. "onnx-q4": another runtime, with its own calibration
 
         md = cc.get("massive_dims", "auto")
         self.massive_dims = self._find_massive_dims(float(cc["massive_share"])) if md == "auto" else [int(d) for d in md]
@@ -137,11 +150,7 @@ class Capturer:
         Per-layer arrays come back as [L, Q], everything else [Q, ...].
         """
         cc = self.cfg["capture"]
-        logp = torch.log_softmax(out.logits[0].float(), dim=-1)  # [Q, V]
-        p = logp.exp()
-        f: dict[str, torch.Tensor] = {"logp": logp}
-        f["entropy"] = -(p * logp).sum(-1)
-        f["top_p"], f["top_i"] = p.topk(int(cc["top_k"]), dim=-1)
+        f = self._logit_features(torch.log_softmax(out.logits[0].float(), dim=-1))
 
         pre, post = self._norm_io
         hs = out.hidden_states  # L+1 entries, the last one usually post-norm
@@ -184,6 +193,24 @@ class Capturer:
             norm = torch.where(n_keys > 1, n_keys.log(), torch.ones_like(n_keys))
             f["attn_entropy"] = (ent / norm).mean(1)
         return f
+
+    def _logit_features(self, logp: torch.Tensor) -> dict[str, torch.Tensor]:
+        """logp [Q, V] -> the next-token distribution's features."""
+        p = logp.exp()
+        f: dict[str, torch.Tensor] = {"logp": logp}
+        f["entropy"] = -(p * logp).sum(-1)
+        f["top_p"], f["top_i"] = p.topk(int(self.cfg["capture"]["top_k"]), dim=-1)
+        return f
+
+    @torch.no_grad()
+    def _step(self, ids: torch.Tensor, q_abs: torch.Tensor) -> dict[str, torch.Tensor]:
+        """One forward pass over the token ids `ids` [Q] (absolute positions
+        q_abs) on top of the KV cache; returns their features. _past = None
+        starts a new sequence."""
+        kw = dict(output_hidden_states=True, output_attentions=self.attention, use_cache=True)
+        out = self.model(ids[None].to(self.device), past_key_values=self._past, **kw)
+        self._past = out.past_key_values
+        return self._features(out, q_abs)
 
     # --------------------------------------------------------------- records
     def _ctx_step(self, mid: torch.Tensor) -> float:
@@ -251,16 +278,20 @@ class Capturer:
     def run(self, prompt: str, max_new_tokens: int | None = None,
             on_record: Callable[[dict], None] | None = None,
             include_prompt: bool = True,
-            on_header: Callable[[dict], None] | None = None) -> dict:
+            on_header: Callable[[dict], None] | None = None,
+            force: list[int] | None = None) -> dict:
         """Capture one prompt. Returns {"header", "records", "end"}.
 
         Live mode: on_header gets the header before the prefill, on_record
-        each record as soon as it exists.
+        each record as soon as it exists. force: generate these token ids
+        instead of choosing (teacher-forced replay of another trace).
         """
         import transformers
 
         cc = self.cfg["capture"]
         max_new = int(cc["max_new_tokens"] if max_new_tokens is None else max_new_tokens)
+        if force is not None:
+            max_new = len(force)
         ids = self.encode(prompt)
         n = ids.shape[1]
         gen = torch.Generator().manual_seed(int(cc["seed"]))
@@ -279,6 +310,9 @@ class Capturer:
             "versions": {"torch": str(torch.__version__), "transformers": str(transformers.__version__)},
             "created": time.strftime("%Y-%m-%dT%H:%M:%S"),
         }
+        if self.variant:
+            header["variant"] = self.variant
+            header["versions"].update(self.runtime_versions())
         records: list[dict] = []
         if on_header:
             on_header(dict(header))
@@ -289,10 +323,9 @@ class Capturer:
             if on_record:
                 on_record(rec)
 
-        kw = dict(output_hidden_states=True, output_attentions=self.attention, use_cache=True)
         t0 = time.perf_counter()
-        out = self.model(ids.to(self.device), **kw)
-        f = self._features(out, torch.arange(n))
+        self._past = None
+        f = self._step(ids[0], torch.arange(n))
         header["prefill_s"] = round(time.perf_counter() - t0, 4)
         # The context average runs over every position from 1 (0 is the sink),
         # whether or not prompt records are kept.
@@ -304,12 +337,12 @@ class Capturer:
                 emit(self._record(f, pos, pos, int(ids[0, pos + 1]), "prompt", prev,
                                   time.perf_counter() - t0, ctx[pos]))
 
-        past, qi, pos = out.past_key_values, n - 1, n - 1
+        qi, pos = n - 1, n - 1
         prev = (f["pre"][n - 2], f["post"][n - 2]) if n >= 2 else None
         stop = "max_new_tokens"
         dctx = ctx[n - 1]
         for step in range(max_new):
-            tid = self._choose(f["logp"][qi], gen)
+            tid = self._choose(f["logp"][qi], gen) if force is None else int(force[step])
             emit(self._record(f, qi, pos, tid, "gen", prev, time.perf_counter() - t0, dctx))
             if cc["stop_at_eos"] and tid in self.eos_ids:
                 stop = "eos"
@@ -317,9 +350,8 @@ class Capturer:
             if step == max_new - 1:
                 break
             prev = (f["pre"][qi], f["post"][qi])
-            out = self.model(torch.tensor([[tid]], device=self.device), past_key_values=past, **kw)
-            past, qi, pos = out.past_key_values, 0, pos + 1
-            f = self._features(out, torch.tensor([pos]))
+            qi, pos = 0, pos + 1
+            f = self._step(torch.tensor([tid]), torch.tensor([pos]))
             dctx = self._ctx_step(f["mid"][0])
         n_gen = sum(r["phase"] == "gen" for r in records)
         dt = time.perf_counter() - t0

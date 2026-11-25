@@ -44,6 +44,11 @@ def trace_arrays(records: list[dict]) -> dict[str, np.ndarray]:
 
 
 # ------------------------------------------------------------- calibration
+def calibration_base(model_id: str, variant: str | None = None, directory: Path = DEFAULT_CALIBRATION) -> Path:
+    """calibration/<model>[.<variant>] (+ .npz / .json / .png)."""
+    return Path(directory) / (model_slug(model_id) + (f".{variant}" if variant else ""))
+
+
 @dataclass
 class Calibration:
     """Per-token feature arrays from the calibration run, plus derived stats."""
@@ -52,11 +57,13 @@ class Calibration:
     _cache: dict = field(default_factory=dict, repr=False)  # live mode normalizes token by token
 
     @classmethod
-    def load(cls, model_id: str, directory: Path = DEFAULT_CALIBRATION) -> "Calibration":
-        base = Path(directory) / model_slug(model_id)
+    def load(cls, model_id: str, directory: Path = DEFAULT_CALIBRATION, variant: str | None = None) -> "Calibration":
+        base = calibration_base(model_id, variant, directory)
         npz = Path(f"{base}.npz")
         if not npz.exists():
-            raise FileNotFoundError(f"no calibration for {model_id} at {npz}; run `sonify calibrate`")
+            flag = f" --onnx {variant.removeprefix('onnx-')}" if variant else ""
+            raise FileNotFoundError(f"no calibration for {model_id} {variant or ''} at {npz}; "
+                                    f"run `sonify calibrate{flag}`")
         with np.load(npz) as z:
             data = {k: z[k] for k in z.files}
         meta = json.loads(Path(f"{base}.json").read_text())

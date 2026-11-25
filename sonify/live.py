@@ -39,6 +39,7 @@ from pathlib import Path
 
 import numpy as np
 
+from . import config
 from .bands import layer_bands
 from .features import Calibration, Normalizer, playback_rate
 from .phrasing import rest_tokens
@@ -64,9 +65,9 @@ def _worker(cfg: dict, jobs, out, stop) -> None:
 
         if int(cfg["live"]["torch_threads"]) > 0:
             torch.set_num_threads(int(cfg["live"]["torch_threads"]))
-        from .capture import Capturer
+        from .capture import make_capturer
 
-        cap = Capturer(cfg)
+        cap = make_capturer(cfg)
         # The first forward with the KV cache and attention weights takes ~1 s
         # and loads every core: do it now, not while the audio is playing.
         cap.run("Hello", max_new_tokens=2)
@@ -172,7 +173,7 @@ class Live:
         if kind != "ready":
             raise RuntimeError(f"generation process failed:\n{info}")
         self.n_layers = info["n_layers"]
-        cal = Calibration.load(cfg["model"]["id"])
+        cal = Calibration.load(cfg["model"]["id"], variant=config.calibration_variant(config.variant(cfg), cfg))
         if info["massive_dims"] != cal.meta["massive_dims"]:
             warnings.warn(f"model massive dims {info['massive_dims']} differ from calibration's "
                           f"{cal.meta['massive_dims']}; run `sonify calibrate`")

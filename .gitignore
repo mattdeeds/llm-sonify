@@ -5,3 +5,10 @@ traces/
 out/
 examples/**/*.wav
 examples/*.wav
+# browser version: the ONNX exports (sonify export-onnx), the quantized graphs'
+# own calibrations and their example renders regenerate; keep the comparisons
+onnx/
+calibration/*.onnx-*
+examples/onnx-*/*
+!examples/onnx-*/compare.*
+!examples/onnx-*/summary.*

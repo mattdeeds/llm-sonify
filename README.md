@@ -14,6 +14,7 @@ in a browser. It plots real per-token values from the example traces.
 ```sh
 cd audio/experiments/llm-sonify
 uv sync                       # torch, transformers, numpy, scipy, matplotlib, sounddevice, python-osc
+uv sync --extra web           # also onnx + onnxruntime, for the browser version's model
 ```
 
 The model (`Qwen/Qwen3-0.6B`, 1.4 GB) comes from the Hugging Face cache and is
@@ -33,10 +34,11 @@ uv run sonify render examples/loop.jsonl --out /tmp/loop.wav --plot    # re-rend
 uv run sonify capture "prompt" --table # per-token table + shape/range checks
 uv run sonify features trace.jsonl     # print a trace's control values
 uv run sonify calibrate                # rebuild calibration/ (~2.5 min)
+uv run sonify export-onnx              # the browser version's model graph (see "Browser version")
 ```
 
 Useful flags: `--mapping my.toml` (only the keys you change), `--model`,
-`--max-new-tokens`, `--sample`, `--seed`, `--chat`, `--tokens-per-sec`.
+`--max-new-tokens`, `--sample`, `--seed`, `--chat`, `--tokens-per-sec`, `--onnx q8`.
 Live only: `--audio-device Scarlett` (name substring or index, see
 `uv run python -m sounddevice`), `--pace real`, `--osc host:port`, `--no-osc`,
 `--out` (records what plays).
@@ -148,6 +150,33 @@ drive VCV Rack, SuperCollider or anything else alongside the built-in synth.
 | `/sonify/recall` | note (f, MIDI), level (f), source index (i, the quoted token's `/sonify/token` index) | ambient: a quote, when it sounds (half a token after its token) |
 | `/sonify/ctl/<name>` | value (f, 0-1) | ~47 Hz: the smoothed controls the synth uses. `entropy`, `surprisal`, `drift`, `band0`-`band3`, `reach`, `reach0`-`reach3`, `reach_abs`, `far`, `attn_ent0`-`attn_ent3` |
 | `/sonify/end` | stop reason (s) | the answer ends |
+
+## Browser version (in progress)
+
+The plan is a web page where a visitor types a prompt and hears live mode,
+with the model running in their browser (no server). Ready-made browser
+builds of Qwen3 only output logits, so the project exports its own graph:
+`sonify/onnx_model.py` writes Qwen3's forward step, with the trace features
+computed inside it, as ONNX, then quantizes it to fit a download. The same
+file runs in Python's onnxruntime, so it can be checked against PyTorch and
+heard here before any web work.
+
+Phase 1 (done): 8-bit weights, 622 MB, sound like the PyTorch model (control
+values within 0.004 on a 0-1 scale, the same ambient chords, 99.5% the same
+melody notes). 4-bit (484 MB) changes them audibly and makes the model
+worse (the French example stops translating). The 8-bit graph uses
+PyTorch's calibration.
+
+```sh
+uv sync --extra web                    # onnx, onnxruntime, onnxscript
+uv run sonify export-onnx              # onnx/ (not in git): fp32 graph (3 GB), then q4 and q8
+uv run sonify examples --onnx q8       # examples/onnx-q8/ (add --style ambient for ambient/)
+uv run sonify live --onnx q8 --style ambient   # live, from the graph (the CPU runs it at ~4 tokens/s)
+uv run python -m sonify.onnx_compare q8        # vs PyTorch -> examples/onnx-q8/compare.md
+```
+
+`--onnx` works with any command that captures. Numbers and decisions:
+[`docs/plan.md`](docs/plan.md), "Browser version".
 
 ## How it works
 

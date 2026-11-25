@@ -8,9 +8,12 @@
     sonify features trace.jsonl            print a trace's normalized controls
     sonify render trace.jsonl [--plot]     render a saved trace (--timing played: as heard live)
     sonify examples [names] [--sample]     render the contrast prompts into examples/
+    sonify export-onnx                     the browser version's model graph (onnx/)
 
     --style ambient (any command that makes sound): the musical engine and
     ambient.toml instead of the readout sound.
+    --onnx q4 (any command that captures): run the exported graph, as the
+    browser will, with its own calibration.
 """
 from __future__ import annotations
 
@@ -45,6 +48,8 @@ def _common(p: argparse.ArgumentParser) -> None:
     p.add_argument("--sample", action="store_true", help="sample instead of greedy")
     p.add_argument("--seed", type=int, default=None)
     p.add_argument("--chat", action="store_true", help="wrap the prompt in the chat template")
+    p.add_argument("--onnx", choices=["fp32", "q4", "q8"], default=None,
+                   help="run the browser version's ONNX graph (sonify export-onnx) instead of PyTorch")
 
 
 def _live_flags(p: argparse.ArgumentParser) -> None:
@@ -85,6 +90,8 @@ def _cfg(args) -> dict:
         cfg["capture"]["seed"] = args.seed
     if args.chat:
         cfg["model"]["prompt_format"] = "chat"
+    if args.onnx:
+        cfg["model"]["onnx"] = args.onnx
     return cfg
 
 
@@ -164,7 +171,7 @@ def sanity_report(trace: dict, file=sys.stdout) -> list[str]:
 
 # --------------------------------------------------------------- commands
 def cmd_capture(argv: list[str]) -> int:
-    from .capture import Capturer, save_trace
+    from .capture import make_capturer, save_trace
 
     p = argparse.ArgumentParser(prog="sonify capture", description="Capture a per-token trace")
     p.add_argument("prompt")
@@ -173,7 +180,7 @@ def cmd_capture(argv: list[str]) -> int:
     _common(p)
     args = p.parse_args(argv)
     cfg = _cfg(args)
-    cap = Capturer(cfg)
+    cap = make_capturer(cfg)
     trace = cap.run(args.prompt)
     path = save_trace(trace, args.trace or config.PROJECT_DIR / "traces" / f"{_slug(args.prompt)}.jsonl")
     e = trace["end"]
@@ -221,7 +228,7 @@ def cmd_features(argv: list[str]) -> int:
     args = p.parse_args(argv)
     cfg = config.load(args.mapping)
     tr = load_trace(args.trace)
-    cal = Calibration.load(tr["header"]["model"])
+    cal = Calibration.load(tr["header"]["model"], variant=config.calibration_variant(tr["header"].get("variant"), cfg))
     norm = Normalizer(cal, cfg, tr["header"]["n_layers"])(tr["records"], tr["header"])
     print_controls(tr, norm)
     return 0
@@ -281,7 +288,7 @@ def cmd_examples(argv: list[str]) -> int:
     _common(p)
     args = p.parse_args(argv)
     cfg = _cfg(args)
-    base = config.PROJECT_DIR / "examples" / ("sampled" if args.sample else "")
+    base = config.PROJECT_DIR / "examples" / ("sampled" if args.sample else "") / (config.variant(cfg) or "")
     restyled = args.style not in (None, "readout")
     out = Path(args.out_dir) if args.out_dir else (base / args.style if restyled else base)
     # Another style re-renders the readout's saved traces (capturing only what's missing).
@@ -292,7 +299,7 @@ def cmd_examples(argv: list[str]) -> int:
 
 def cmd_default(argv: list[str]) -> int:
     """sonify "prompt" --out out.wav [--live]"""
-    from .capture import Capturer, save_trace
+    from .capture import make_capturer, save_trace
 
     p = argparse.ArgumentParser(prog="sonify", description="Capture a prompt and render (or play) it")
     p.add_argument("prompt")
@@ -311,7 +318,7 @@ def cmd_default(argv: list[str]) -> int:
         _apply_live_flags(cfg, args)
         return live.main(cfg, args)
     out = Path(args.out) if args.out else config.PROJECT_DIR / "out" / f"{_slug(args.prompt)}.wav"
-    trace = Capturer(cfg).run(args.prompt)
+    trace = make_capturer(cfg).run(args.prompt)
     save_trace(trace, out.with_suffix(".jsonl"))
     print(f"{trace['end']['n_gen']} tokens: {trace['header']['prompt']}\u2502{trace['end']['text']}")
     _render_and_save(trace, cfg, out, args.plot)
@@ -337,8 +344,31 @@ def cmd_live(argv: list[str]) -> int:
     return live.main(cfg, args) if args.prompt else live.repl(cfg, args)
 
 
+def cmd_export_onnx(argv: list[str]) -> int:
+    from . import onnx_model
+
+    p = argparse.ArgumentParser(prog="sonify export-onnx", description="Export the model step + trace features "
+                                "to ONNX for the browser version (onnx/), then quantize")
+    p.add_argument("--quant", nargs="*", default=["q4", "q8"], choices=["q4", "q8"])
+    p.add_argument("--mapping", default=None)
+    p.add_argument("--model", default=None)
+    args = p.parse_args(argv)
+    cfg = config.load(args.mapping)
+    if args.model:
+        cfg["model"]["id"] = args.model
+    meta = onnx_model.export(cfg, args.quant)
+    for q in meta["quant"]:
+        err, peak = onnx_model.check_export(cfg, q)
+        meta["quant"][q].update(check_max_rel_err=err, check_peak_differ=peak)
+        print(f"{q}: onnxruntime vs PyTorch capture, max relative error {err:.2e}, attn_peak differs {peak:.1%}")
+    _, meta_path = onnx_model.paths(cfg["model"]["id"], "fp32")
+    import json
+    meta_path.write_text(json.dumps(meta, indent=1))
+    return 0
+
+
 COMMANDS = {"capture": cmd_capture, "calibrate": cmd_calibrate, "features": cmd_features,
-            "render": cmd_render, "examples": cmd_examples, "live": cmd_live}
+            "render": cmd_render, "examples": cmd_examples, "live": cmd_live, "export-onnx": cmd_export_onnx}
 
 
 def main(argv: list[str] | None = None) -> int:

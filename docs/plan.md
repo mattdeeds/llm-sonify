@@ -330,6 +330,136 @@ Phase 4 results (live and OSC):
     one "Ctrl-C" quits. A real terminal is fine (checked in a pty); for
     scripted tests, run `.venv/bin/sonify` or use a pty.
 
+## Browser version (2026-11-25)
+
+Goal: an llm-sonify web page. A visitor types a prompt, the model runs in
+their browser and they hear live mode. No server: a static page, and prompts
+never leave the visitor's machine. The user asked for it after ambient phase
+4 ("they would use the live mode and listen").
+
+| | Choice | Why |
+|---|---|---|
+| Model | Qwen3-0.6B, 8-bit (622 MB) | Keeps the mapping and calibration tuned by ear; another model would mean retuning. Phase 1: 4-bit (484 MB) changes the sound and the text, 8-bit doesn't. |
+| Runtime | Our own ONNX export, run by onnxruntime-web (WebGPU, WASM fallback) in a Web Worker | The ready-made browser builds of Qwen3 (Transformers.js, WebLLM, wllama) output only logits, and their fused attention never produces the weights. Our graph computes the trace features inside, so each token comes out as a few hundred numbers. The same file runs in Python's onnxruntime, for calibration and for checking the browser. |
+| Sound | The readout and ambient engines ported to JavaScript in an AudioWorklet | Checked sample for sample against Python's render, as before. |
+| Hosting | A static page (e.g. GitHub Pages), weights on Hugging Face | GitHub Pages caps files at 100 MB. |
+| Pace | Clock (ambient 2 tokens/s, readout 4) | Generation runs ahead and buffers, so even the WASM path keeps up. Real pace would depend on the visitor's GPU. |
+
+Lost: OSC (browsers can't send UDP; Web MIDI could stand in). Phones aren't
+promised: 0.6 GB of weights may get the tab killed. Desktop first.
+
+Phases (stop after each):
+1. Export and quantize, Python only. A wrapper runs Qwen3's forward step
+   with explicit KV-cache tensors and eager attention, and computes the
+   trace features in the graph. Export to ONNX, quantize the matmuls to 4
+   and 8 bits. Checks: the fp32 export matches the PyTorch capture; the
+   quantized features, teacher-forced on the six examples' tokens; recalibrate
+   on the quantized model; render the six examples from it in both styles
+   for A/B listening against the current renders. This is the go/no-go.
+2. Inference in the browser: tokenizer and token loop in a Web Worker. The
+   features match Python's onnxruntime for the same prompt; tokens/s on the
+   Mac, WebGPU and WASM.
+3. The audio engines in JavaScript, checked against Python's renders sample
+   for sample.
+4. The site: prompt box, coloured text in time with the notes, style switch,
+   example prompts, download progress. Deploy.
+
+### Browser phase 1 results (export and quantize)
+
+- The graph (`sonify/onnx_model.py`, `StepModel`): Qwen3's forward step,
+  unbatched, for Q new tokens on top of a KV cache of P (one `[8, P, 128]`
+  key and value input per layer, `present_*` outputs). Attention is
+  explicit (matmul, causal `where`, softmax), and the per-layer summaries
+  `capture._features` computes (reach, reach max, far, entropy, sink, peak,
+  update norms with and without the massive dims) are computed inside, so
+  the outputs per token are logp `[V]`, nine `[28]` arrays and three `[1024]`
+  vectors (pre/post-norm residual and the normalized mid-layer one, for
+  drift). Linear weights are stored transposed so each projection is
+  `MatMul(x, W)` with W an initializer, the form the quantizer looks for.
+  Massive dims (2, 13, 35, 277), far_tokens (24) and the drift layer (19)
+  are baked in and recorded in `onnx/<model>.json`.
+- `torch.onnx.export(dynamo=True)`, Q dynamic 1-8192 and P 0-8192, opset 20
+  (q4: 21, for its int4 embedding): 25-30 s, 3.0 GB fp32.
+- `Capturer` now runs one forward step through `_step()`, so
+  `OnnxCapturer` only swaps the step: traces, calibration, rendering and
+  live mode work unchanged with `--onnx`. Its traces say
+  `"variant": "onnx-q8"` and are normalized against
+  `calibration/<model>.onnx-q8.*`. The refactored PyTorch capture
+  reproduces the saved example traces field for field, and the readout and
+  ambient renders of the six examples are byte-identical.
+- Checks against the PyTorch capture (prefill + 4 cached steps):
+  `StepModel` in torch 6.2e-6 worst relative error; the fp32 export in
+  onnxruntime 3.4e-6, attn_peak identical.
+- Quantization: weight-only, round to nearest, asymmetric, blocks along the
+  input dim (ORT `MatMulNBits`); activations stay fp32. The embedding is
+  tied to the output layer, so with an 8-bit output layer it reads that
+  layer's rows (Gather + Cast + Sub + Mul + Reshape on the same
+  initializers; 0.6% RMS from the fp32 table) and needs no table of its own
+  (without that, q8 was 1.3 GB).
+  With a 4-bit output layer it gets its own 4-bit `GatherBlockQuantized`.
+
+| Layout | Size | KL | Top-1 | Control error | attn_peak same |
+|---|---:|---:|---:|---:|---:|
+| all 4-bit (blocks of 32) | 484 MB | 0.102 | 0.89 | 0.046 | 62% |
+| 8-bit output layer, rest 4-bit | 462 MB | 0.091 | 0.90 | 0.046 | 62% |
+| ... + 8-bit q, k | 507 MB | 0.079 | 0.90 | 0.043 | 66% |
+| ... + 8-bit v, down | 523 MB | 0.053 | 0.92 | 0.037 | 68% |
+| ... + 8-bit first and last 4 layers | 527 MB | 0.065 | 0.92 | 0.038 | 72% |
+| ... + 8-bit attention (q, k, v, o) | 553 MB | 0.050 | 0.92 | 0.033 | 71% |
+| 8-bit output layer, rest 4-bit HQQ | 462 MB | 0.077 | 0.89 | 0.041 | 64% |
+| all 8-bit, blocks of 32 | 692 MB | 0.0004 | 0.99 | 0.003 | 97% |
+| **all 8-bit, blocks of 128** | **622 MB** | 0.001 | 1.00 | 0.004 | 96% |
+
+  Teacher-forced on the six examples' tokens. KL(PyTorch || graph) in
+  nats and top-1 agreement over the generated tokens; control error is the
+  mean |difference| of the ten main controls in [0, 1], both against
+  PyTorch's calibration. 4-bit anywhere in the layers costs about in
+  proportion to how much is 4-bit; no layout gets near 8-bit. Chosen:
+  **q8, all 8-bit, blocks of 128, 622 MB**. q4 stays for comparison.
+- The chosen and the 4-bit graph, end to end (`python -m sonify.onnx_compare`,
+  `examples/onnx-q*/compare.md`): the ambient columns render both traces
+  and compare what the engine plays on each generated token.
+
+| | Top-1 | KL | Controls | Melody note same | Chord same | Quotes kept | Greedy text |
+|---|---:|---:|---:|---:|---:|---:|---|
+| q8 | 0.995 | 0.0008 | 0.004 | 99.5% | 100% | 91 of 96 | same in 4 of 6; `madeup` differs at token 0 (a near-tie), `recall` at 47 |
+| q4 | 0.885 | 0.102 | 0.046 | 86% | 82% | 52 of 96 | differs within 6 tokens in 4 of 6; French doesn't translate (repeats the English) |
+
+- Calibration: `sonify calibrate --onnx q8` (7.5 min; q4 1.8 min, PyTorch
+  2 min) gives each graph its own. Against its own, q8's control error is
+  0.011 rather than 0.004 (notes 98%, chords 99.5%) and q4's 0.047 (no
+  better). The calibration's sampled continuations drift apart at
+  near-ties, so a second calibration of the same model differs by about
+  that much on its own. So the graphs use PyTorch's calibration
+  (`[model].onnx_calibration = "pytorch"`, the default): the browser ships
+  the calibration the sound was tuned against. "own" is still there.
+- CPU speed in Python onnxruntime (M3 Pro, with all the features): fp32
+  22 tokens/s, q4 33, q8 4.2. The 8-bit MatMulNBits kernel at fp32
+  accuracy is slow on the CPU; the browser runs other kernels (phase 2).
+  Whether onnxruntime-web's WebGPU MatMulNBits takes 8 bits is the first
+  thing phase 2 checks.
+- Live from the graph (`sonify "The capital of France is" --live --onnx q8
+  --style ambient --out`, Scarlett): 16 tokens in 2.6 s, audio load mean
+  26% max 44%, 0 underflows. The recording equals `sonify render --timing
+  played` within 1 LSB except the last 0.1 s, where the offline render ends
+  sooner; the PyTorch path does the same.
+- The PyTorch path is untouched: the six examples re-render byte-identical
+  in both styles.
+- Gotchas:
+  - `self.embed[ids]` exports as GatherND, which the quantizer skips (the
+    first q4 was 1.0 GB with an fp32 embedding). `F.embedding` exports as
+    Gather.
+  - `MatMulNBitsQuantizer(nodes_to_include=...)` adds nodes to the op-type
+    match instead of restricting it, so the first "mixed" layouts were all
+    8-bit. Pass `nodes_to_exclude` (every other node) instead.
+  - The quantizer's Gather path is 4-bit only; an 8-bit embedding needs the
+    sharing above (or its own dequantize).
+  - `torch.onnx.export` with `forward(input_ids, *past)`: `dynamic_shapes`
+    must nest the same way, `({0: Q}, ({1: P}, ...))`.
+  - Greedy text is fragile at near-ties: even q8 changes `madeup`'s first
+    token. The browser's GPU arithmetic will do the same now and then, so
+    a visitor's text can differ from a local run on the same prompt.
+
 ## Phases
 
 1. Environment + plan. Done 2026-11-20.
@@ -339,3 +469,4 @@ Phase 4 results (live and OSC):
 5. Live mode (sounddevice + OSC). Done 2026-11-23.
 6. Stretch, only when asked: SAE feature motifs; weights as wavetables.
 7. Ambient style, in four phases (above). Done 2026-11-24.
+8. Browser version, in four phases (above). Phase 1 done 2026-11-25 (q8 chosen).

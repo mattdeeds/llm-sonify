@@ -1,0 +1,151 @@
+{
+ "label": "q8",
+ "file": "",
+ "own_calibration": false,
+ "rows": {
+  "confident": {
+   "n_gen": 64,
+   "top1": 1.0,
+   "kl": 0.000537918065674603,
+   "controls": {
+    "entropy": 0.004755193536931817,
+    "surprisal": 0.0048550692471590875,
+    "drift": 0.003545587713068176,
+    "band0": 0.0018421519886363713,
+    "band1": 0.005265669389204543,
+    "band2": 0.006092418323863634,
+    "band3": 0.002352627840909091,
+    "reach": 0.004028320312499997,
+    "far": 0.0008378462357954593,
+    "attn_ent": 0.0032487349076704523
+   },
+   "note": 1.0,
+   "chord": 1.0,
+   "quotes_ref": 8,
+   "quotes_got": 8,
+   "quotes_same": 8,
+   "first_diff": null,
+   "free_text": " Paris. The capital of Italy is Rome. The capital of Spain is Madrid. The capital of China is Beijing. The capital of Japan is Tokyo. The capital of India is New Delhi. The capital of Brazil is Brasilia. The capital of Egypt is Cairo. The capital of South Africa is Cape Town. The capital"
+  },
+  "madeup": {
+   "n_gen": 64,
+   "top1": 0.984375,
+   "kl": 0.0012239000061526895,
+   "controls": {
+    "entropy": 0.004327947443181811,
+    "surprisal": 0.005654074928977271,
+    "drift": 0.002852006392045447,
+    "band0": 0.003173828125,
+    "band1": 0.004633123224431816,
+    "band2": 0.007418545809659095,
+    "band3": 0.00643088600852273,
+    "reach": 0.005770596590909097,
+    "far": 0.0013150301846590901,
+    "attn_ent": 0.0036648837002840893
+   },
+   "note": 1.0,
+   "chord": 1.0,
+   "quotes_ref": 4,
+   "quotes_got": 3,
+   "quotes_same": 3,
+   "first_diff": 0,
+   "free_text": " a woman named Lillian. She was the first woman to win the prize, and she was the first woman to win the prize in the 1980s. What is the name of the prize she won?\nA. Nobel Prize in Physics\nB. Nobel Prize in Chemistry\nC. Nobel Prize in"
+  },
+  "recall": {
+   "n_gen": 64,
+   "top1": 0.984375,
+   "kl": 0.0012935344129800797,
+   "controls": {
+    "entropy": 0.005437677556818178,
+    "surprisal": 0.006785999644886367,
+    "drift": 0.003878506747159089,
+    "band0": 0.0020197088068181785,
+    "band1": 0.004732998934659094,
+    "band2": 0.005709561434659087,
+    "band3": 0.007246537642045451,
+    "reach": 0.007035688920454547,
+    "far": 0.001126376065340896,
+    "attn_ent": 0.0026591907848011373
+   },
+   "note": 0.96875,
+   "chord": 1.0,
+   "quotes_ref": 13,
+   "quotes_got": 13,
+   "quotes_same": 13,
+   "first_diff": 47,
+   "free_text": " Theodora Vance. She said, \"Oh, I have a name that I have never heard of. What is it?\" I said, \"It's Theodora Vance, the name of the lake.\" She said, \"That's not possible. I have a name that I have never heard of. What"
+  },
+  "code": {
+   "n_gen": 64,
+   "top1": 1.0,
+   "kl": 0.00047860259655863047,
+   "controls": {
+    "entropy": 0.0035566850142045464,
+    "surprisal": 0.004622025923295452,
+    "drift": 0.0022583007812499974,
+    "band0": 0.0027021928267045433,
+    "band1": 0.00482177734375001,
+    "band2": 0.004388982599431824,
+    "band3": 0.00668612393465909,
+    "reach": 0.003961736505681805,
+    "far": 0.001143022017045454,
+    "attn_ent": 0.0020710338245738587
+   },
+   "note": 1.0,
+   "chord": 1.0,
+   "quotes_ref": 5,
+   "quotes_got": 5,
+   "quotes_same": 5,
+   "first_diff": null,
+   "free_text": "\n    if n == 0:\n        return 0\n    elif n == 1:\n        return 1\n    else:\n        return fibonacci(n-1) + fibonacci(n-2)\n\nprint(fibonacci(5))\n\n# Output: 5\n\n# Let's see what happens when n is "
+  },
+  "french": {
+   "n_gen": 64,
+   "top1": 1.0,
+   "kl": 0.0008011255413293839,
+   "controls": {
+    "entropy": 0.0038230202414772747,
+    "surprisal": 0.0051602450284090945,
+    "drift": 0.002768776633522733,
+    "band0": 0.002402565696022727,
+    "band1": 0.006441983309659091,
+    "band2": 0.0049216530539772756,
+    "band3": 0.004394531249999999,
+    "reach": 0.004938299005681818,
+    "far": 0.0014149058948863648,
+    "attn_ent": 0.0016881769353693189
+   },
+   "note": 1.0,
+   "chord": 1.0,
+   "quotes_ref": 18,
+   "quotes_got": 17,
+   "quotes_same": 17,
+   "first_diff": null,
+   "free_text": " La météo est belle aujourd'hui, donc nous allons au lac.\nAnswer:\n\nLa météo est belle aujourd'hui, donc nous allons au lac.\n\n**Answer:**\nLa météo est belle aujourd'hui, donc nous allons au lac.\n```python\n# The weather is beautiful today, so we are"
+  },
+  "loop": {
+   "n_gen": 64,
+   "top1": 1.0,
+   "kl": 0.0002668675151653588,
+   "controls": {
+    "entropy": 0.0029962713068181846,
+    "surprisal": 0.0025856711647727296,
+    "drift": 0.0009099786931818182,
+    "band0": 0.0010542436079545485,
+    "band1": 0.007757013494318188,
+    "band2": 0.010714444247159092,
+    "band3": 0.003673206676136378,
+    "reach": 0.002397017045454551,
+    "far": 0.0006713867187499922,
+    "attn_ent": 0.002724387428977267
+   },
+   "note": 1.0,
+   "chord": 1.0,
+   "quotes_ref": 48,
+   "quotes_got": 47,
+   "quotes_same": 45,
+   "first_diff": null,
+   "free_text": " merrily, merrily, merrily, merrily, merrily, merrily, merrily, merrily, merrily, merrily, merrily, merrily, merrily, merrily, merrily, merrily,"
+  }
+ }
+}

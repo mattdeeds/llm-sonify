@@ -16,8 +16,8 @@ from pathlib import Path
 
 import numpy as np
 
-from .config import DEFAULT_CALIBRATION, model_slug
-from .features import PER_LAYER, SCALARS, Calibration, pre_signals, trace_arrays
+from .config import DEFAULT_CALIBRATION, variant
+from .features import PER_LAYER, SCALARS, Calibration, calibration_base, pre_signals, trace_arrays
 
 PROMPTS = [
     "Once upon a time, in a village at the edge of a great forest, there lived",
@@ -54,9 +54,9 @@ PROMPTS = [
 
 
 def run(cfg: dict, out_dir: Path = DEFAULT_CALIBRATION, capturer=None, log=print) -> Path:
-    from .capture import Capturer
+    from .capture import make_capturer
 
-    cap = capturer or Capturer(cfg)
+    cap = capturer or make_capturer(cfg)
     ccfg = cfg["calibration"]
     rows: list[dict] = []
     which: list[int] = []
@@ -76,11 +76,12 @@ def run(cfg: dict, out_dir: Path = DEFAULT_CALIBRATION, capturer=None, log=print
     A["prompt_index"] = np.array(which, float)
     A["sampled"] = np.array(sampled, float)
     out_dir.mkdir(parents=True, exist_ok=True)
-    base = out_dir / model_slug(cfg["model"]["id"])
+    base = calibration_base(cfg["model"]["id"], variant(cfg), out_dir)
     np.savez_compressed(Path(f"{base}.npz"), **{k: v.astype(np.float32) for k, v in A.items()})
 
     meta = {
         "model": cfg["model"]["id"],
+        "variant": variant(cfg),
         "n_layers": cap.n_layers,
         "n_records": len(rows),
         "massive_dims": cap.massive_dims,
@@ -91,7 +92,7 @@ def run(cfg: dict, out_dir: Path = DEFAULT_CALIBRATION, capturer=None, log=print
         "seconds": round(time.time() - t0, 1),
     }
     Path(f"{base}.json").write_text(json.dumps(meta, indent=1, ensure_ascii=False))
-    cal = Calibration.load(cfg["model"]["id"], out_dir)
+    cal = Calibration.load(cfg["model"]["id"], out_dir, variant(cfg))
     meta["summary"] = summarize(cal)
     Path(f"{base}.json").write_text(json.dumps(meta, indent=1, ensure_ascii=False))
     plot(cal, cfg, Path(f"{base}.png"))

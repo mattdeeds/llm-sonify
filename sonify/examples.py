@@ -12,6 +12,8 @@ from pathlib import Path
 
 import numpy as np
 
+from . import config
+
 CONTRAST = {
     "confident": "The capital of France is",
     "madeup": "The winner of the 1987 Nobel Prize in Underwater Basket Weaving was",
@@ -186,21 +188,21 @@ def summary_table(rows: dict[str, dict]) -> str:
 def run(cfg: dict, out_dir: Path, names: list[str] | None = None, log=print, traces: Path | None = None) -> dict:
     """Capture (or, with `traces`, load the saved trace from that directory
     when there is one) and render each prompt into out_dir."""
-    from .capture import Capturer, load_trace, save_trace
+    from .capture import load_trace, make_capturer, save_trace
     from .features import Calibration
     from .plot import plot_render
     from .synth import render_trace, write_wav
 
     out_dir.mkdir(parents=True, exist_ok=True)
     cap = None
-    cal = Calibration.load(cfg["model"]["id"])
+    cal = Calibration.load(cfg["model"]["id"], variant=config.calibration_variant(config.variant(cfg), cfg))
     rows = {}
     for name in names or CONTRAST:
         saved = traces / f"{name}.jsonl" if traces is not None else None
         if saved is not None and saved.exists():
             trace = load_trace(saved)
         else:
-            cap = cap or Capturer(cfg)
+            cap = cap or make_capturer(cfg)
             trace = cap.run(CONTRAST[name])
             save_trace(trace, out_dir / f"{name}.jsonl")
         audio, info = render_trace(trace, cfg, cal)
