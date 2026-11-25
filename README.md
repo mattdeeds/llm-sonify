@@ -14,7 +14,7 @@ in a browser. It plots real per-token values from the example traces.
 ```sh
 cd audio/experiments/llm-sonify
 uv sync                       # torch, transformers, numpy, scipy, matplotlib, sounddevice, python-osc
-uv sync --extra web           # also onnx + onnxruntime, for the browser version's model
+uv sync --extra web           # also onnx, onnxruntime, playwright: the browser version
 ```
 
 The model (`Qwen/Qwen3-0.6B`, 1.4 GB) comes from the Hugging Face cache and is
@@ -168,15 +168,27 @@ worse (the French example stops translating). The 8-bit graph uses
 PyTorch's calibration.
 
 ```sh
-uv sync --extra web                    # onnx, onnxruntime, onnxscript
+uv sync --extra web                    # onnx, onnxruntime, onnxscript, playwright
 uv run sonify export-onnx              # onnx/ (not in git): fp32 graph (3 GB), then q4 and q8
 uv run sonify examples --onnx q8       # examples/onnx-q8/ (add --style ambient for ambient/)
 uv run sonify live --onnx q8 --style ambient   # live, from the graph (the CPU runs it at ~4 tokens/s)
 uv run python -m sonify.onnx_compare q8        # vs PyTorch -> examples/onnx-q8/compare.md
 ```
 
-`--onnx` works with any command that captures. Numbers and decisions:
-[`docs/plan.md`](docs/plan.md), "Browser version".
+`--onnx` works with any command that captures.
+
+Phase 2 (done): the graph runs in the browser. `web/js/engine.js` is a Web
+Worker with onnxruntime-web (WebGPU, or WASM on the CPU) and a JS port of the
+capture's per-token records. On this Mac, Chrome runs it at about 20
+tokens/s on WebGPU and 5 on WASM, and both match Python's onnxruntime token
+for token. No sound in the browser yet (phase 3).
+
+```sh
+uv run sonify web                      # serve web/ at http://localhost:8000/bench.html
+uv run python -m sonify.web_check      # headless Chrome vs Python -> examples/web-q8/check.md
+```
+
+Numbers and decisions: [`docs/plan.md`](docs/plan.md), "Browser version".
 
 ## How it works
 
@@ -190,6 +202,8 @@ synth.py     block-based numpy synth (chord, noise, pluck, drones, delay, FDN re
 live.py      generation process -> normalize -> schedule on the Player -> sounddevice + OSC
 plot.py      PNG: controls + token text + bus levels + spectrogram
 examples.py  the contrast set and its measurements
+onnx_model.py   the browser version's graph: model step + features as ONNX, quantizing, OnnxCapturer
+web.py, web/    the browser version: local server; engine.js (worker), capture.js (records), bench.html
 cli.py       sonify ...
 ```
 

@@ -12,3 +12,4 @@ calibration/*.onnx-*
 examples/onnx-*/*
 !examples/onnx-*/compare.*
 !examples/onnx-*/summary.*
+web/model/

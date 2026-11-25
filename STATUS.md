@@ -18,14 +18,14 @@ moves with drift and comes home at full stops, a halo of the candidates,
 rests and light function words, quotes of recalled tokens, and live mode
 with OSC for melody, harmony and quotes. The readout stays the default and
 bit-identical. Next is a browser version (live mode on a web page, the model
-in the visitor's browser), in four phases. Phase 1 is done: our own ONNX
-export of the model step with the trace features computed inside, and an
-8-bit quantization (622 MB) that sounds like PyTorch (`--onnx q8`); 4-bit
-changes the sound and the text.
+in the visitor's browser), in four phases. Phases 1-2 are done: our own
+ONNX export of the model step with the trace features computed inside,
+8-bit (622 MB, sounds like PyTorch, the user agrees), and a Web Worker that
+runs it with onnxruntime-web: in Chrome 20 tokens/s on WebGPU, 5 on WASM,
+matching Python token for token (`sonify web`, web/bench.html).
 
 ## Next
-- [ ] Listen: examples/onnx-q8/ (and onnx-q4/) against examples/, both styles #hands
-- [ ] Browser phase 2: the graph in onnxruntime-web, in a Web Worker; first check whether WebGPU runs 8-bit MatMulNBits
+- [ ] Browser phase 3: the readout and ambient engines in JavaScript (AudioWorklet), checked against Python's renders sample for sample
 - [ ] Stretch goals (SAE feature motifs; weights as wavetables) only if asked
 
 ## Milestones
@@ -36,4 +36,5 @@ changes the sound and the text.
 - [x] 2026-11-23 Mappings checked by ear in live mode
 - [x] 2026-11-24 Ambient style, live and offline
 - [x] 2026-11-25 Browser version phase 1: 8-bit ONNX graph matches PyTorch
+- [x] 2026-11-25 Browser version phase 2: the model runs in Chrome (WebGPU, WASM)
 - [ ] Browser version: live mode on a web page

@@ -459,6 +459,62 @@ Phases (stop after each):
   - Greedy text is fragile at near-ties: even q8 changes `madeup`'s first
     token. The browser's GPU arithmetic will do the same now and then, so
     a visitor's text can differ from a local run on the same prompt.
+- User, after browser phase 1: 622 MB is acceptable; by ear the 8-bit
+  renders sound the same as the PyTorch ones.
+
+### Browser phase 2 results (inference in the browser)
+
+- `web/`: `bench.html` + `js/bench.js` (a developer page: load, run, tokens
+  coloured by entropy, timings; `window.bench` is the scripted API),
+  `js/engine.js` (module worker: onnxruntime-web 1.31.1 and tokenizers.js
+  0.2.0 from jsDelivr, pinned; the token loop) and `js/capture.js` (the
+  records: a port of `Capturer.run` / `_record` / `_ctx_step`, same
+  fields). `sonify web` builds `web/model/` (manifest from the export's
+  JSON and mapping.toml, tokenizer files, a link to the q8 graph; not in
+  git) and serves `web/` with COOP/COEP headers (cross-origin isolation, so
+  WASM gets threads).
+- WebGPU keeps the KV cache on the GPU between steps
+  (`preferredOutputLocation: "gpu-buffer"` for the `present_*` outputs, fed
+  back as the next `past_*`); only the features come back (logp is 600 KB
+  a token).
+- The check (`python -m sonify.web_check`, headless Chrome 158 through
+  Playwright, `examples/web-q8/check.md`): the six examples, 64 tokens,
+  against Python's onnxruntime running the same graph.
+  - Both WebGPU and WASM give the same 64-token greedy text as Python on all
+    six.
+  - On the same tokens: controls within 3.3e-5 (mean 1e-5), entropy within
+    6.4e-5 nats, attn_peak and the top-6 lists identical, and the ambient
+    engine plays the same notes, chords and quotes.
+  - Tokenizer: 37 of 37 texts give the same ids, decode and per-token decode
+    as transformers (whitespace, accents, combining marks, full-width, CJK,
+    Arabic, emoji with ZWJ, flags, code, numbers, chat special tokens, a
+    300-character run, the empty string, the calibration prompts, the
+    examples).
+  - Stop: a stop message ends a run within 45 ms (`stop_reason "stopped"`).
+
+| M3 Pro, Chrome 158 | Session start | Prefill | Step | Tokens/s |
+|---|---:|---:|---:|---:|
+| WebGPU | 1.8-2.8 s | 0.06-0.44 s (4-99 prompt tokens) | 44-46 ms | 20-22 |
+| WASM, 4 threads | 1.0-1.2 s | 0.22-0.88 s | 185-191 ms | 5.1-5.3 |
+
+  A 448-token WebGPU run goes from 48 ms to 53 ms a step. Both are well
+  above ambient's 2 tokens/s; WASM is just above the readout's 4. The first
+  run on WebGPU compiles its kernels (about 1 s more); the page should warm
+  up once after loading. Downloads here are from localhost (0.3-0.5 s);
+  over the network, 622 MB is the wait.
+- Gotchas:
+  - A module worker resolves relative URLs against its own script
+    (`js/`), not the page: pass absolute URLs in.
+  - tokenizers.js `decode([])` throws; an empty prompt must be refused
+    before the model.
+  - WebGPU needs a secure context: headless Chrome has it on `localhost`
+    (Metal 3, shader-f16, subgroups), not on `about:blank`.
+  - onnxruntime-web logs a warning that some nodes aren't on WebGPU: the
+    shape ops, which it puts on the CPU on purpose. The step time shows the
+    8-bit MatMulNBits run on the GPU (45 ms vs 187 ms on WASM).
+  - For phase 4: WASM threads need cross-origin isolation, and GitHub Pages
+    can't set headers (a service worker such as coi-serviceworker can;
+    otherwise WASM runs single-threaded, slower, not measured yet).
 
 ## Phases
 
@@ -469,4 +525,4 @@ Phases (stop after each):
 5. Live mode (sounddevice + OSC). Done 2026-11-23.
 6. Stretch, only when asked: SAE feature motifs; weights as wavetables.
 7. Ambient style, in four phases (above). Done 2026-11-24.
-8. Browser version, in four phases (above). Phase 1 done 2026-11-25 (q8 chosen).
+8. Browser version, in four phases (above). Phase 1 done 2026-11-25 (q8 chosen), phase 2 done 2026-11-25.

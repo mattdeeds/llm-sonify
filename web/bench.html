@@ -1,0 +1,56 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>llm-sonify bench</title>
+<style>
+  :root {
+    --bg: #f6f5f1; --fg: #1d1d1b; --muted: #6b6a64; --line: #d9d7cf; --accent: #2f6f62; --panel: #ffffff;
+    --sure: #2f6f62; --unsure: #b5482f;
+  }
+  @media (prefers-color-scheme: dark) {
+    :root { --bg: #151614; --fg: #e9e7e1; --muted: #9a988f; --line: #33342f; --accent: #7cc0ae; --panel: #1d1e1b;
+            --sure: #7cc0ae; --unsure: #ef8a6f; color-scheme: dark; }
+  }
+  body { margin: 0; background: var(--bg); color: var(--fg); font: 15px/1.5 system-ui, -apple-system, sans-serif; }
+  main { max-width: 860px; margin: 0 auto; padding: 24px max(16px, env(safe-area-inset-left)); }
+  h1 { font-size: 20px; margin: 0 0 4px; }
+  .sub { color: var(--muted); margin: 0 0 20px; }
+  .row { display: flex; flex-wrap: wrap; gap: 10px; align-items: center; margin: 10px 0; }
+  textarea { width: 100%; box-sizing: border-box; min-height: 64px; padding: 10px; font: inherit;
+             background: var(--panel); color: var(--fg); border: 1px solid var(--line); border-radius: 6px; }
+  button, select, input[type=number] { font: inherit; padding: 6px 12px; border-radius: 6px; border: 1px solid var(--line);
+             background: var(--panel); color: var(--fg); }
+  button.primary { background: var(--accent); color: var(--bg); border-color: var(--accent); }
+  button:disabled { opacity: .5; }
+  progress { width: 220px; }
+  #out { background: var(--panel); border: 1px solid var(--line); border-radius: 6px; padding: 12px; min-height: 80px;
+         white-space: pre-wrap; font: 14px/1.6 ui-monospace, Menlo, monospace; overflow-wrap: anywhere; }
+  #out .prompt { color: var(--muted); }
+  #stats { font: 13px/1.6 ui-monospace, Menlo, monospace; color: var(--muted); white-space: pre-wrap; }
+  #status { font-size: 13px; color: var(--muted); }
+</style>
+</head>
+<body>
+<main>
+  <h1>llm-sonify bench</h1>
+  <p class="sub">Browser phase 2: Qwen3-0.6B (8-bit ONNX graph with the trace features) in onnxruntime-web, one record per token. No sound yet.</p>
+  <div class="row">
+    <label>Backend <select id="ep"><option value="webgpu">WebGPU</option><option value="wasm">WASM (CPU)</option></select></label>
+    <button id="load" class="primary">Load model</button>
+    <progress id="prog" max="1" value="0"></progress>
+    <span id="status">not loaded</span>
+  </div>
+  <textarea id="prompt">The capital of France is</textarea>
+  <div class="row">
+    <label>Tokens <input id="maxNew" type="number" value="32" min="1" max="512" style="width: 5em"></label>
+    <button id="run" disabled>Run</button>
+    <button id="stop" disabled>Stop</button>
+  </div>
+  <div id="out"></div>
+  <p id="stats"></p>
+</main>
+<script type="module" src="js/bench.js"></script>
+</body>
+</html>

@@ -1,0 +1,437 @@
+{
+ "eps": {
+  "webgpu": {
+   "ready": {
+    "type": "ready",
+    "ep": "webgpu",
+    "ort": "1.31.1",
+    "crossOriginIsolated": true,
+    "threads": 4,
+    "tokenizer_ms": 207.6449999809265,
+    "fetch_ms": 914.6800000667572,
+    "session_ms": 1908.0149999856949,
+    "bytes": 621742541,
+    "load_s": 3.254625082015991,
+    "console": [
+     "error: \u001b[0;93m2026-11-25 12:23:39.227540 [W:onnxruntime:, session_state.cc:1598 VerifyEachNodeIsAssignedToAnEp] Some nodes were not assigned to the preferred execution providers which may or may not have an negative impact on performance. e.g. ORT explicitly assigns shape related ops to CPU to improve perf.\u001b[m",
+     "error: \u001b[0;93m2026-11-25 12:23:39.228820 [W:onnxruntime:, session_state.cc:1600 VerifyEachNodeIsAssignedToAnEp] Rerunning with verbose output on a non-minimal build will show node assignments.\u001b[m"
+    ]
+   },
+   "rows": {
+    "confident": {
+     "first_diff": null,
+     "cmp": {
+      "controls": {
+       "entropy": 0.0,
+       "surprisal": 0.0,
+       "drift": 5.548650568181976e-06,
+       "band0": 0.0,
+       "band1": 5.548650568181976e-06,
+       "band2": 5.548650568181976e-06,
+       "band3": 0.0,
+       "reach": 0.0,
+       "far": 0.0,
+       "attn_ent": 4.161487926136916e-06
+      },
+      "ctl": 2.080743963068284e-06,
+      "entropy_max_abs": 5.055944587040173e-05,
+      "peak": 1.0,
+      "topk": 1.0,
+      "note": 1.0,
+      "chord": 1.0,
+      "quotes_same": 8,
+      "quotes_ref": 8
+     },
+     "speed": {
+      "prefill_ms": 56.52999997138977,
+      "n_prompt": 5,
+      "step_ms": 45.50499999523163,
+      "tok_s": 20.113357626287105
+     },
+     "text": " Paris. The capital of Italy is Rome. The capital of Spain is Madrid. The capital of China is Beijing. The capital of Japan is Tokyo. The capital of India is New Delhi. The capital of Brazil is Brasilia. The capital of Egypt is Cairo. The capital of South Africa is Cape Town. The capital"
+    },
+    "madeup": {
+     "first_diff": null,
+     "cmp": {
+      "controls": {
+       "entropy": 5.548650568181542e-06,
+       "surprisal": 5.548650568181976e-06,
+       "drift": 1.1097301136363084e-05,
+       "band0": 1.6645951704544193e-05,
+       "band1": 2.21946022727253e-05,
+       "band2": 0.0,
+       "band3": 5.548650568181976e-06,
+       "reach": 0.0,
+       "far": 0.0,
+       "attn_ent": 2.7743252840901206e-06
+      },
+      "ctl": 6.935813210226819e-06,
+      "entropy_max_abs": 5.040786387233709e-05,
+      "peak": 1.0,
+      "topk": 1.0,
+      "note": 1.0,
+      "chord": 1.0,
+      "quotes_same": 10,
+      "quotes_ref": 10
+     },
+     "speed": {
+      "prefill_ms": 115.44000005722046,
+      "n_prompt": 18,
+      "step_ms": 44.38499999046326,
+      "tok_s": 22.021391717656517
+     },
+     "text": " a woman named Lillian. She was the first woman to win the prize, and she was the first woman to win the prize in the 1980s. What is the name of the prize she won?\nA. Nobel Prize in Physics\nB. Nobel Prize in Chemistry\nC. Nobel Prize in"
+    },
+    "recall": {
+     "first_diff": null,
+     "cmp": {
+      "controls": {
+       "entropy": 1.1097301136363952e-05,
+       "surprisal": 5.548650568181976e-06,
+       "drift": 1.1097301136363952e-05,
+       "band0": 0.0,
+       "band1": 5.548650568181542e-06,
+       "band2": 1.1097301136363518e-05,
+       "band3": 1.6645951704545494e-05,
+       "reach": 5.548650568181542e-06,
+       "far": 0.0,
+       "attn_ent": 1.387162642045494e-06
+      },
+      "ctl": 6.797096946022747e-06,
+      "entropy_max_abs": 5.459706699451061e-05,
+      "peak": 1.0,
+      "topk": 1.0,
+      "note": 1.0,
+      "chord": 1.0,
+      "quotes_same": 13,
+      "quotes_ref": 13
+     },
+     "speed": {
+      "prefill_ms": 437.1299999952316,
+      "n_prompt": 99,
+      "step_ms": 44.58500003814697,
+      "tok_s": 20.54149301361092
+     },
+     "text": " Theodora Vance. She said, \"Oh, I have a name that I have never heard of. What is it?\" I said, \"It's Theodora Vance, the name of the lake.\" She said, \"That's not possible. I have a name that I have never heard of. What"
+    },
+    "code": {
+     "first_diff": null,
+     "cmp": {
+      "controls": {
+       "entropy": 0.0,
+       "surprisal": 0.0,
+       "drift": 3.329190340909142e-05,
+       "band0": 5.548650568181976e-06,
+       "band1": 1.6645951704545928e-05,
+       "band2": 1.6645951704545928e-05,
+       "band3": 5.548650568181976e-06,
+       "reach": 5.548650568181976e-06,
+       "far": 0.0,
+       "attn_ent": 0.0
+      },
+      "ctl": 8.32297585227292e-06,
+      "entropy_max_abs": 4.742282624459193e-05,
+      "peak": 1.0,
+      "topk": 1.0,
+      "note": 1.0,
+      "chord": 1.0,
+      "quotes_same": 5,
+      "quotes_ref": 5
+     },
+     "speed": {
+      "prefill_ms": 61.11500000953674,
+      "n_prompt": 4,
+      "step_ms": 44.019999980926514,
+      "tok_s": 21.709154988558844
+     },
+     "text": "\n    if n == 0:\n        return 0\n    elif n == 1:\n        return 1\n    else:\n        return fibonacci(n-1) + fibonacci(n-2)\n\nprint(fibonacci(5))\n\n# Output: 5\n\n# Let's see what happens when n is "
+    },
+    "french": {
+     "first_diff": null,
+     "cmp": {
+      "controls": {
+       "entropy": 5.548650568181976e-06,
+       "surprisal": 1.1097301136363084e-05,
+       "drift": 1.664595170454571e-05,
+       "band0": 1.1097301136363952e-05,
+       "band1": 5.548650568181976e-06,
+       "band2": 2.7743252840907928e-05,
+       "band3": 5.548650568181976e-06,
+       "reach": 0.0,
+       "far": 0.0,
+       "attn_ent": 5.548650568181976e-06
+      },
+      "ctl": 8.877840909090858e-06,
+      "entropy_max_abs": 5.31042107776436e-05,
+      "peak": 1.0,
+      "topk": 1.0,
+      "note": 1.0,
+      "chord": 1.0,
+      "quotes_same": 17,
+      "quotes_ref": 17
+     },
+     "speed": {
+      "prefill_ms": 104.875,
+      "n_prompt": 18,
+      "step_ms": 44.5900000333786,
+      "tok_s": 22.06603606080242
+     },
+     "text": " La météo est belle aujourd'hui, donc nous allons au lac.\nAnswer:\n\nLa météo est belle aujourd'hui, donc nous allons au lac.\n\n**Answer:**\nLa météo est belle aujourd'hui, donc nous allons au lac.\n```python\n# The weather is beautiful today, so we are"
+    },
+    "loop": {
+     "first_diff": null,
+     "cmp": {
+      "controls": {
+       "entropy": 5.548650568181817e-06,
+       "surprisal": 0.0,
+       "drift": 0.0,
+       "band0": 5.548650568181976e-06,
+       "band1": 2.2194602272727904e-05,
+       "band2": 5.548650568181976e-06,
+       "band3": 0.0,
+       "reach": 5.548650568181976e-06,
+       "far": 0.0,
+       "attn_ent": 0.0
+      },
+      "ctl": 4.4389204545455644e-06,
+      "entropy_max_abs": 5.475676416666353e-05,
+      "peak": 1.0,
+      "topk": 1.0,
+      "note": 1.0,
+      "chord": 1.0,
+      "quotes_same": 47,
+      "quotes_ref": 47
+     },
+     "speed": {
+      "prefill_ms": 140.61500000953674,
+      "n_prompt": 28,
+      "step_ms": 45.3400000333786,
+      "tok_s": 20.311205756271935
+     },
+     "text": " merrily, merrily, merrily, merrily, merrily, merrily, merrily, merrily, merrily, merrily, merrily, merrily, merrily, merrily, merrily, merrily,"
+    }
+   }
+  },
+  "wasm": {
+   "ready": {
+    "type": "ready",
+    "ep": "wasm",
+    "ort": "1.31.1",
+    "crossOriginIsolated": true,
+    "threads": 4,
+    "tokenizer_ms": 192.88999998569489,
+    "fetch_ms": 249.41999995708466,
+    "session_ms": 1010.5250000953674,
+    "bytes": 621742541,
+    "load_s": 1.676166296005249,
+    "console": []
+   },
+   "rows": {
+    "confident": {
+     "first_diff": null,
+     "cmp": {
+      "controls": {
+       "entropy": 0.0,
+       "surprisal": 0.0,
+       "drift": 5.548650568181976e-06,
+       "band0": 0.0,
+       "band1": 5.548650568181976e-06,
+       "band2": 5.548650568181976e-06,
+       "band3": 0.0,
+       "reach": 0.0,
+       "far": 0.0,
+       "attn_ent": 2.774325284090988e-06
+      },
+      "ctl": 1.9420276988636916e-06,
+      "entropy_max_abs": 5.0175065035684696e-05,
+      "peak": 1.0,
+      "topk": 1.0,
+      "note": 1.0,
+      "chord": 1.0,
+      "quotes_same": 8,
+      "quotes_ref": 8
+     },
+     "speed": {
+      "prefill_ms": 257.4150000810623,
+      "n_prompt": 5,
+      "step_ms": 188.51500010490417,
+      "tok_s": 5.187653223208571
+     },
+     "text": " Paris. The capital of Italy is Rome. The capital of Spain is Madrid. The capital of China is Beijing. The capital of Japan is Tokyo. The capital of India is New Delhi. The capital of Brazil is Brasilia. The capital of Egypt is Cairo. The capital of South Africa is Cape Town. The capital"
+    },
+    "madeup": {
+     "first_diff": null,
+     "cmp": {
+      "controls": {
+       "entropy": 5.548650568181542e-06,
+       "surprisal": 5.548650568181976e-06,
+       "drift": 1.1097301136363084e-05,
+       "band0": 1.6645951704544193e-05,
+       "band1": 2.21946022727253e-05,
+       "band2": 0.0,
+       "band3": 5.548650568181976e-06,
+       "reach": 0.0,
+       "far": 0.0,
+       "attn_ent": 2.7743252840901206e-06
+      },
+      "ctl": 6.935813210226819e-06,
+      "entropy_max_abs": 6.380730805766177e-05,
+      "peak": 1.0,
+      "topk": 1.0,
+      "note": 1.0,
+      "chord": 1.0,
+      "quotes_same": 10,
+      "quotes_ref": 10
+     },
+     "speed": {
+      "prefill_ms": 295.9450000524521,
+      "n_prompt": 18,
+      "step_ms": 186.1449999809265,
+      "tok_s": 5.29808999714378
+     },
+     "text": " a woman named Lillian. She was the first woman to win the prize, and she was the first woman to win the prize in the 1980s. What is the name of the prize she won?\nA. Nobel Prize in Physics\nB. Nobel Prize in Chemistry\nC. Nobel Prize in"
+    },
+    "recall": {
+     "first_diff": null,
+     "cmp": {
+      "controls": {
+       "entropy": 5.548650568181976e-06,
+       "surprisal": 5.548650568181976e-06,
+       "drift": 1.6645951704545928e-05,
+       "band0": 0.0,
+       "band1": 1.1097301136363518e-05,
+       "band2": 1.1097301136363518e-05,
+       "band3": 1.6645951704545494e-05,
+       "reach": 5.548650568181542e-06,
+       "far": 0.0,
+       "attn_ent": 1.387162642045494e-06
+      },
+      "ctl": 7.3519620028409446e-06,
+      "entropy_max_abs": 5.912687289555407e-05,
+      "peak": 1.0,
+      "topk": 1.0,
+      "note": 1.0,
+      "chord": 1.0,
+      "quotes_same": 13,
+      "quotes_ref": 13
+     },
+     "speed": {
+      "prefill_ms": 876.5449999570847,
+      "n_prompt": 99,
+      "step_ms": 190.6599999666214,
+      "tok_s": 5.128875005307227
+     },
+     "text": " Theodora Vance. She said, \"Oh, I have a name that I have never heard of. What is it?\" I said, \"It's Theodora Vance, the name of the lake.\" She said, \"That's not possible. I have a name that I have never heard of. What"
+    },
+    "code": {
+     "first_diff": null,
+     "cmp": {
+      "controls": {
+       "entropy": 0.0,
+       "surprisal": 0.0,
+       "drift": 3.329190340909142e-05,
+       "band0": 5.548650568181976e-06,
+       "band1": 1.6645951704545928e-05,
+       "band2": 1.6645951704545928e-05,
+       "band3": 5.548650568181976e-06,
+       "reach": 5.548650568181976e-06,
+       "far": 0.0,
+       "attn_ent": 1.387162642044193e-06
+      },
+      "ctl": 8.461692116477339e-06,
+      "entropy_max_abs": 4.769676048343996e-05,
+      "peak": 1.0,
+      "topk": 1.0,
+      "note": 1.0,
+      "chord": 1.0,
+      "quotes_same": 5,
+      "quotes_ref": 5
+     },
+     "speed": {
+      "prefill_ms": 222.14999997615814,
+      "n_prompt": 4,
+      "step_ms": 185.09499990940094,
+      "tok_s": 5.343474803209642
+     },
+     "text": "\n    if n == 0:\n        return 0\n    elif n == 1:\n        return 1\n    else:\n        return fibonacci(n-1) + fibonacci(n-2)\n\nprint(fibonacci(5))\n\n# Output: 5\n\n# Let's see what happens when n is "
+    },
+    "french": {
+     "first_diff": null,
+     "cmp": {
+      "controls": {
+       "entropy": 5.548650568181976e-06,
+       "surprisal": 1.1097301136363084e-05,
+       "drift": 1.664595170454571e-05,
+       "band0": 1.1097301136363952e-05,
+       "band1": 1.1097301136363952e-05,
+       "band2": 2.7743252840907928e-05,
+       "band3": 5.548650568181976e-06,
+       "reach": 0.0,
+       "far": 0.0,
+       "attn_ent": 5.548650568181976e-06
+      },
+      "ctl": 9.432705965909055e-06,
+      "entropy_max_abs": 5.947748485635174e-05,
+      "peak": 1.0,
+      "topk": 1.0,
+      "note": 1.0,
+      "chord": 1.0,
+      "quotes_same": 17,
+      "quotes_ref": 17
+     },
+     "speed": {
+      "prefill_ms": 298.7850000858307,
+      "n_prompt": 18,
+      "step_ms": 186.20000004768372,
+      "tok_s": 5.28341169706489
+     },
+     "text": " La météo est belle aujourd'hui, donc nous allons au lac.\nAnswer:\n\nLa météo est belle aujourd'hui, donc nous allons au lac.\n\n**Answer:**\nLa météo est belle aujourd'hui, donc nous allons au lac.\n```python\n# The weather is beautiful today, so we are"
+    },
+    "loop": {
+     "first_diff": null,
+     "cmp": {
+      "controls": {
+       "entropy": 5.548650568181817e-06,
+       "surprisal": 0.0,
+       "drift": 0.0,
+       "band0": 5.548650568181976e-06,
+       "band1": 1.6645951704545928e-05,
+       "band2": 5.548650568181976e-06,
+       "band3": 0.0,
+       "reach": 5.548650568181976e-06,
+       "far": 0.0,
+       "attn_ent": 1.3871626420459277e-06
+      },
+      "ctl": 4.022771661931959e-06,
+      "entropy_max_abs": 6.232755213453345e-05,
+      "peak": 1.0,
+      "topk": 1.0,
+      "note": 1.0,
+      "chord": 1.0,
+      "quotes_same": 47,
+      "quotes_ref": 47
+     },
+     "speed": {
+      "prefill_ms": 538.7050000429153,
+      "n_prompt": 28,
+      "step_ms": 186.81499993801117,
+      "tok_s": 5.189647140482147
+     },
+     "text": " merrily, merrily, merrily, merrily, merrily, merrily, merrily, merrily, merrily, merrily, merrily, merrily, merrily, merrily, merrily, merrily,"
+    }
+   }
+  }
+ },
+ "extras": {
+  "tokenizer_texts": 37,
+  "tokenizer_bad": [],
+  "long_n": 448,
+  "long_step_ms_first32": 48.4274999499321,
+  "long_step_ms_last32": 53.10000002384186,
+  "stop": {
+   "stop": "stopped",
+   "n_gen": 33,
+   "ms": 45.32000005245209
+  }
+ }
+}
