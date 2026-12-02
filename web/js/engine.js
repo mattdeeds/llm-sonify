@@ -2,21 +2,27 @@
 // (sonify/onnx_model.py) in onnxruntime-web, and runs prompts token by
 // token, posting one record per token (see capture.js).
 //
-// Messages in:  {type: "load", ep: "webgpu" | "wasm", base: "model/"}
+// Messages in:  {type: "load", ep: "webgpu" | "wasm" | "auto", base: "model/", cache, warm}
+//                 auto: WebGPU if the browser has it and the session builds, else WASM.
+//                 cache: keep the graph in the Cache API (CACHE_NAME), load it from there next time.
+//                 warm: a two-token run after loading (the first WebGPU run compiles its kernels).
 //               {type: "run", prompt, maxNew, includePrompt, force}   force: token ids to generate instead of choosing
 //               {type: "stop"}                                       end the current run after this token
 //               {type: "tokenize", texts}                            -> {type: "tokens", ids, decoded} (checks)
-// Messages out: {type: "progress", loaded, total}, {type: "ready", ...},
-//               {type: "header", header}, {type: "record", rec}, {type: "end", end}, {type: "error", message}
+// Messages out: {type: "progress", loaded, total, from: "network" | "cache"}, {type: "status", text},
+//               {type: "ready", ...}, {type: "header", header, prefix}, {type: "record", rec},
+//               {type: "end", end}, {type: "error", message}
+// prefix: the prompt's first two tokens as text (prompt records start at the third).
 import * as ort from "https://cdn.jsdelivr.net/npm/onnxruntime-web@1.31.1/dist/ort.webgpu.min.mjs";
 import { Tokenizer } from "https://cdn.jsdelivr.net/npm/@huggingface/tokenizers@0.2.0/dist/tokenizers.min.mjs";
 import { Recorder, argmax } from "./capture.js";
 
 const ORT_VERSION = "1.31.1";
+const CACHE_NAME = "llm-sonify-model";
 let man = null, tok = null, session = null, ep = null, recorder = null;
 let stopRequested = false;
 
-const post = (m) => self.postMessage(m);
+let post = (m) => self.postMessage(m);
 // tokenizers.js throws on an empty list; decode() of nothing is "".
 const decode = (ids) => (ids.length ? tok.decode(ids) : "");
 
@@ -41,50 +47,121 @@ async function fetchJson(url) {
   return r.json();
 }
 
-async function fetchBytes(url, total) {
-  const r = await fetch(url);
-  if (!r.ok) throw new Error(`${url}: HTTP ${r.status}`);
-  const n = Number(r.headers.get("content-length")) || total;
-  const buf = new Uint8Array(n);
-  const reader = r.body.getReader();
+// Read a response body into one buffer, posting progress.
+async function readBody(body, n, from) {
+  let buf = new Uint8Array(n);
+  const reader = body.getReader();
   let loaded = 0, lastPost = 0;
   for (;;) {
     const { done, value } = await reader.read();
     if (done) break;
+    if (loaded + value.length > buf.length) { // no or wrong content-length: grow
+      const bigger = new Uint8Array(Math.max(buf.length * 2, loaded + value.length));
+      bigger.set(buf.subarray(0, loaded));
+      buf = bigger;
+    }
     buf.set(value, loaded);
     loaded += value.length;
     if (loaded - lastPost > 8e6) {
-      post({ type: "progress", loaded, total: n });
+      post({ type: "progress", loaded, total: n, from });
       lastPost = loaded;
     }
   }
-  post({ type: "progress", loaded, total: n });
-  return buf;
+  post({ type: "progress", loaded, total: loaded, from });
+  return loaded === buf.length ? buf : buf.subarray(0, loaded);
 }
 
-async function load({ ep: wanted, base = "model/" }) {
-  const t0 = performance.now();
-  man = await fetchJson(base + "manifest.json");
-  const [tj, tc] = await Promise.all([fetchJson(base + man.tokenizer), fetchJson(base + man.tokenizer_config)]);
-  tok = new Tokenizer(tj, tc);
-  recorder = new Recorder(man, decode);
-  const tTok = performance.now();
-  const bytes = await fetchBytes(base + man.model_file, man.model_bytes);
-  const tFetch = performance.now();
-  ort.env.logLevel = "warning";
+// The graph: from the Cache API if it is there, else from the network,
+// streamed into the cache at the same time. A failed or partial download
+// stores nothing; other entries (an older graph) are deleted once a new one
+// is stored. Returns [bytes, "cache" | "network", stored].
+async function fetchModel(url, total, useCache) {
+  let cache = null;
+  if (useCache && self.caches) {
+    try { cache = await caches.open(CACHE_NAME); } catch { cache = null; } // e.g. no storage in this profile
+  }
+  const hit = cache && await cache.match(url);
+  if (hit) {
+    try {
+      return [await readBody(hit.body, total, "cache"), "cache", true];
+    } catch (err) {
+      console.warn("cached model unreadable, downloading again", err);
+      await cache.delete(url);
+    }
+  }
+  const r = await fetch(url);
+  if (!r.ok) throw new Error(`${url}: HTTP ${r.status}`);
+  const n = Number(r.headers.get("content-length")) || total;
+  if (!cache) return [await readBody(r.body, n, "network"), "network", false];
+  const [mine, theirs] = r.body.tee();
+  const stored = cache.put(url, new Response(theirs, { headers: { "content-type": "application/octet-stream" } }))
+    .then(async () => {
+      for (const req of await cache.keys()) if (req.url !== new URL(url, location.href).href) await cache.delete(req);
+      return true;
+    }, (err) => { console.warn("model not cached:", err); return false; });
+  const bytes = await readBody(mine, n, "network");
+  return [bytes, "network", await stored];
+}
+
+async function webgpuAvailable() {
+  try {
+    return Boolean(navigator.gpu && await navigator.gpu.requestAdapter());
+  } catch {
+    return false;
+  }
+}
+
+async function makeSession(bytes, wanted) {
   const opts = { executionProviders: [wanted], graphOptimizationLevel: "all" };
   if (wanted === "webgpu") {
     // Keep the KV cache on the GPU between steps; read only the features back.
     opts.preferredOutputLocation = Object.fromEntries(
       man.outputs.filter((n) => n.startsWith("present_")).map((n) => [n, "gpu-buffer"]));
   }
-  session = await ort.InferenceSession.create(bytes, opts);
-  ep = wanted;
+  return ort.InferenceSession.create(bytes, opts);
+}
+
+// The graph's URL: the manifest's model_url (absolute, or relative to the
+// manifest) when it has one, else model_file next to the manifest.
+const modelUrl = (base) => new URL(man.model_url ?? man.model_file, base).href;
+
+async function load({ ep: wanted, base = "model/", cache = false, warm = false }) {
+  const t0 = performance.now();
+  man = await fetchJson(base + "manifest.json");
+  const [tj, tc] = await Promise.all([fetchJson(base + man.tokenizer), fetchJson(base + man.tokenizer_config)]);
+  tok = new Tokenizer(tj, tc);
+  recorder = new Recorder(man, decode);
+  const tTok = performance.now();
+  let [bytes, from, stored] = await fetchModel(modelUrl(base), man.model_bytes, cache);
+  const tFetch = performance.now();
+  ort.env.logLevel = "warning";
+  const tries = wanted !== "auto" ? [wanted] : (await webgpuAvailable()) ? ["webgpu", "wasm"] : ["wasm"];
+  let fallback = null;
+  for (const e of tries) {
+    post({ type: "status", text: `starting the model (${e === "webgpu" ? "WebGPU" : "WASM, on the CPU"})` });
+    try {
+      session = await makeSession(bytes, e);
+      ep = e;
+      break;
+    } catch (err) {
+      if (e === tries.at(-1)) throw err;
+      fallback = String(err?.message ?? err).split("\n")[0];
+      console.warn(`${e} session failed, trying the next backend:`, err);
+    }
+  }
+  const nBytes = bytes.length;
+  bytes = null; // the session has its own copy
   const tSession = performance.now();
+  if (warm) {
+    post({ type: "status", text: "warming up" });
+    const real = post;
+    post = () => {};
+    try { await run({ prompt: "Hello", maxNew: 2, includePrompt: false }); } finally { post = real; }
+  }
   post({
     type: "ready", ep, ort: ORT_VERSION, crossOriginIsolated: self.crossOriginIsolated,
     threads: ort.env.wasm.numThreads, tokenizer_ms: tTok - t0, fetch_ms: tFetch - tTok,
-    session_ms: tSession - tFetch, bytes: bytes.length,
+    session_ms: tSession - tFetch, warm_ms: performance.now() - tSession, bytes: nBytes, from, stored, fallback,
   });
 }
 
@@ -124,7 +201,7 @@ async function run({ prompt, maxNew, includePrompt = true, force = null }) {
     device: ep, variant: man.variant, versions: { "onnxruntime-web": ORT_VERSION, "tokenizers.js": "0.2.0" },
     created: new Date().toISOString().slice(0, 19), user_agent: navigator.userAgent,
   };
-  post({ type: "header", header });
+  post({ type: "header", header, prefix: decode(ids.slice(0, 2)) });
   let i = 0;
   const emit = (rec) => { rec.i = i++; post({ type: "record", rec }); };
   const eos = new Set(man.eos_ids);

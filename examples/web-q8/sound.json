@@ -10,8 +10,8 @@
    "played_same": true,
    "played_n": 67,
    "first_played_diff": null,
-   "js_ms": 4878.943708,
-   "realtime_x": 4.407511397341993,
+   "js_ms": 4789.741042,
+   "realtime_x": 4.489595535841498,
    "limiter_js": {
     "minGain": 1,
     "clipped": 0
@@ -31,8 +31,8 @@
    "played_same": true,
    "played_n": 80,
    "first_played_diff": null,
-   "js_ms": 5314.0665,
-   "realtime_x": 4.046618535917832,
+   "js_ms": 4866.890666,
+   "realtime_x": 4.418426768907407,
    "limiter_js": {
     "minGain": 0.8702946716871622,
     "clipped": 0
@@ -52,8 +52,8 @@
    "played_same": true,
    "played_n": 161,
    "first_played_diff": null,
-   "js_ms": 5404.174167,
-   "realtime_x": 3.9791463663980027,
+   "js_ms": 5412.176708,
+   "realtime_x": 3.9732627296174385,
    "limiter_js": {
     "minGain": 1,
     "clipped": 0
@@ -73,8 +73,8 @@
    "played_same": true,
    "played_n": 66,
    "first_played_diff": null,
-   "js_ms": 4753.409042,
-   "realtime_x": 4.52391111515877,
+   "js_ms": 4842.313667,
+   "realtime_x": 4.440852344313861,
    "limiter_js": {
     "minGain": 1,
     "clipped": 0
@@ -94,8 +94,8 @@
    "played_same": true,
    "played_n": 80,
    "first_played_diff": null,
-   "js_ms": 4927.912083,
-   "realtime_x": 4.363714213608466,
+   "js_ms": 5476.702208,
+   "realtime_x": 3.9264504775498654,
    "limiter_js": {
     "minGain": 0.9326913733552828,
     "clipped": 0
@@ -115,8 +115,8 @@
    "played_same": true,
    "played_n": 90,
    "first_played_diff": null,
-   "js_ms": 4822.197125,
-   "realtime_x": 4.459378047511901,
+   "js_ms": 4845.359666,
+   "realtime_x": 4.438060635806679,
    "limiter_js": {
     "minGain": 1,
     "clipped": 0
@@ -136,8 +136,8 @@
    "played_same": true,
    "played_n": 67,
    "first_played_diff": null,
-   "js_ms": 6675.8277499999995,
-   "realtime_x": 7.939489850777931,
+   "js_ms": 6695.3624580000005,
+   "realtime_x": 7.916325217514708,
    "limiter_js": {
     "minGain": 1,
     "clipped": 0
@@ -157,8 +157,8 @@
    "played_same": true,
    "played_n": 80,
    "first_played_diff": null,
-   "js_ms": 7420.967417000001,
-   "realtime_x": 7.748854936119172,
+   "js_ms": 7023.9555,
+   "realtime_x": 8.186840021979068,
    "limiter_js": {
     "minGain": 1,
     "clipped": 0
@@ -178,8 +178,8 @@
    "played_same": true,
    "played_n": 161,
    "first_played_diff": null,
-   "js_ms": 7063.2317920000005,
-   "realtime_x": 7.362069026093204,
+   "js_ms": 6579.067,
+   "realtime_x": 7.903856276277472,
    "limiter_js": {
     "minGain": 1,
     "clipped": 0
@@ -199,8 +199,8 @@
    "played_same": true,
    "played_n": 66,
    "first_played_diff": null,
-   "js_ms": 6374.156125,
-   "realtime_x": 7.922826542522651,
+   "js_ms": 5900.087417000001,
+   "realtime_x": 8.559421202442385,
    "limiter_js": {
     "minGain": 1,
     "clipped": 0
@@ -220,8 +220,8 @@
    "played_same": true,
    "played_n": 80,
    "first_played_diff": null,
-   "js_ms": 6807.669041,
-   "realtime_x": 7.565585178981381,
+   "js_ms": 6380.645625,
+   "realtime_x": 8.071910434612171,
    "limiter_js": {
     "minGain": 1,
     "clipped": 0
@@ -241,8 +241,8 @@
    "played_same": true,
    "played_n": 90,
    "first_played_diff": null,
-   "js_ms": 6590.063832999999,
-   "realtime_x": 7.815402294298233,
+   "js_ms": 6323.2558340000005,
+   "realtime_x": 8.145170992934396,
    "limiter_js": {
     "minGain": 1,
     "clipped": 0
@@ -257,10 +257,10 @@
   "readout/confident": {
    "maxAbs": 2.9788819966292124e-08,
    "maxF32": 7.450580596923828e-09,
-   "f32Differ": 55,
-   "lsb": 126,
+   "f32Differ": 45,
+   "lsb": 125,
    "samples": 2059584,
-   "ms": 3575.164999961853,
+   "ms": 3409.899999856949,
    "seconds": 21.504,
    "played": 67,
    "ua": "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) HeadlessChrome/158.0.0.0 Safari/537.36"
@@ -268,10 +268,10 @@
   "readout/madeup": {
    "maxAbs": 2.9800492074016915e-08,
    "maxF32": 1.4901161193847656e-08,
-   "f32Differ": 103,
-   "lsb": 156,
+   "f32Differ": 91,
+   "lsb": 154,
    "samples": 2059584,
-   "ms": 3446.804999947548,
+   "ms": 3492.7799999713898,
    "seconds": 21.504,
    "played": 80,
    "ua": "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) HeadlessChrome/158.0.0.0 Safari/537.36"
@@ -279,10 +279,10 @@
   "readout/recall": {
    "maxAbs": 2.9717873606394107e-08,
    "maxF32": 1.4901161193847656e-08,
-   "f32Differ": 74,
-   "lsb": 148,
+   "f32Differ": 66,
+   "lsb": 149,
    "samples": 2059584,
-   "ms": 3809.4700000286102,
+   "ms": 3707.744999885559,
    "seconds": 21.504,
    "played": 161,
    "ua": "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) HeadlessChrome/158.0.0.0 Safari/537.36"
@@ -290,10 +290,10 @@
   "readout/code": {
    "maxAbs": 2.9787488142751783e-08,
    "maxF32": 1.862645149230957e-09,
-   "f32Differ": 39,
+   "f32Differ": 37,
    "lsb": 144,
    "samples": 2059584,
-   "ms": 3381.8550000190735,
+   "ms": 3430.5999999046326,
    "seconds": 21.504,
    "played": 66,
    "ua": "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) HeadlessChrome/158.0.0.0 Safari/537.36"
@@ -301,10 +301,10 @@
   "readout/french": {
    "maxAbs": 2.9796539902093855e-08,
    "maxF32": 1.4901161193847656e-08,
-   "f32Differ": 26,
-   "lsb": 151,
+   "f32Differ": 27,
+   "lsb": 149,
    "samples": 2059584,
-   "ms": 3405.789999961853,
+   "ms": 3403.375,
    "seconds": 21.504,
    "played": 80,
    "ua": "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) HeadlessChrome/158.0.0.0 Safari/537.36"
@@ -313,9 +313,9 @@
    "maxAbs": 2.9755157671118582e-08,
    "maxF32": 1.4901161193847656e-08,
    "f32Differ": 63,
-   "lsb": 142,
+   "lsb": 150,
    "samples": 2059584,
-   "ms": 3482.2400000095367,
+   "ms": 3541.3499999046326,
    "seconds": 21.504,
    "played": 90,
    "ua": "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) HeadlessChrome/158.0.0.0 Safari/537.36"
@@ -324,9 +324,9 @@
    "maxAbs": 2.9798502110267577e-08,
    "maxF32": 1.4901161193847656e-08,
    "f32Differ": 8,
-   "lsb": 224,
+   "lsb": 228,
    "samples": 5083456,
-   "ms": 6252.5199999809265,
+   "ms": 6016.599999904633,
    "seconds": 53.00266666666667,
    "played": 67,
    "ua": "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) HeadlessChrome/158.0.0.0 Safari/537.36"
@@ -337,7 +337,7 @@
    "f32Differ": 0,
    "lsb": 348,
    "samples": 5515584,
-   "ms": 6529.560000061989,
+   "ms": 6422.164999961853,
    "seconds": 57.504,
    "played": 80,
    "ua": "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) HeadlessChrome/158.0.0.0 Safari/537.36"
@@ -346,9 +346,9 @@
    "maxAbs": 2.977298996231781e-08,
    "maxF32": 0,
    "f32Differ": 0,
-   "lsb": 258,
+   "lsb": 270,
    "samples": 4987200,
-   "ms": 6046.740000009537,
+   "ms": 6070.5,
    "seconds": 52,
    "played": 161,
    "ua": "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) HeadlessChrome/158.0.0.0 Safari/537.36"
@@ -357,9 +357,9 @@
    "maxAbs": 2.960454159595116e-08,
    "maxF32": 0,
    "f32Differ": 0,
-   "lsb": 248,
+   "lsb": 246,
    "samples": 4843328,
-   "ms": 5473.674999952316,
+   "ms": 5373.840000152588,
    "seconds": 50.501333333333335,
    "played": 66,
    "ua": "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) HeadlessChrome/158.0.0.0 Safari/537.36"
@@ -368,9 +368,9 @@
    "maxAbs": 2.920788444438216e-08,
    "maxF32": 0,
    "f32Differ": 0,
-   "lsb": 256,
+   "lsb": 255,
    "samples": 4939584,
-   "ms": 5869.240000009537,
+   "ms": 5704.1900000572205,
    "seconds": 51.504,
    "played": 80,
    "ua": "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) HeadlessChrome/158.0.0.0 Safari/537.36"
@@ -379,9 +379,9 @@
    "maxAbs": 2.8072003610546403e-08,
    "maxF32": 0,
    "f32Differ": 0,
-   "lsb": 256,
+   "lsb": 263,
    "samples": 4939584,
-   "ms": 5727.870000004768,
+   "ms": 5846.205000162125,
    "seconds": 51.504,
    "played": 90,
    "ua": "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) HeadlessChrome/158.0.0.0 Safari/537.36"

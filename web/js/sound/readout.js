@@ -344,6 +344,23 @@ export class ReadoutEngine {
       drones = zeros2(n);
     }
 
+    // The end fade (and live mode's fade back in), before the drones reach
+    // the reverb: faded after it, the reverb went on being fed and left a
+    // faint wash after the final release that never stopped.
+    if (this.ending || this.fade < 1.0) {
+      const [target, tau] = this.ending ? [0.0, this.fadeTau] : [1.0, this.fadeinTau];
+      let f1 = target + (this.fade - target) * Math.exp(-n / tau);
+      if (!this.ending && f1 > 0.9999) f1 = 1.0;
+      const ramp = linspace(this.fade, f1, n);
+      this.fade = f1;
+      for (let ch = 0; ch < 2; ch++) {
+        for (let i = 0; i < n; i++) {
+          noise[ch][i] *= ramp[i];
+          drones[ch][i] *= ramp[i];
+        }
+      }
+    }
+
     let echo, verb, wet;
     if (this.en.echo) {
       const [r0, r1] = c("reach").map((v) => clip(v, 0, 1));
@@ -375,19 +392,6 @@ export class ReadoutEngine {
       wet = zeros2(n);
     }
 
-    if (this.ending || this.fade < 1.0) {
-      const [target, tau] = this.ending ? [0.0, this.fadeTau] : [1.0, this.fadeinTau];
-      let f1 = target + (this.fade - target) * Math.exp(-n / tau);
-      if (!this.ending && f1 > 0.9999) f1 = 1.0;
-      const ramp = linspace(this.fade, f1, n);
-      this.fade = f1;
-      for (let ch = 0; ch < 2; ch++) {
-        for (let i = 0; i < n; i++) {
-          noise[ch][i] *= ramp[i];
-          drones[ch][i] *= ramp[i];
-        }
-      }
-    }
     const mg = db(cfg.master.gain_db), mix = zeros2(n);
     for (let ch = 0; ch < 2; ch++) {
       for (let i = 0; i < n; i++) {

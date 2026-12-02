@@ -10,6 +10,7 @@
     sonify examples [names] [--sample]     render the contrast prompts into examples/
     sonify export-onnx                     the browser version's model graph (onnx/)
     sonify web                             serve the browser version locally (web/)
+    sonify site --out DIR                  the browser version's site, ready to deploy
 
     --style ambient (any command that makes sound): the musical engine and
     ambient.toml instead of the readout sound.
@@ -380,9 +381,26 @@ def cmd_web(argv: list[str]) -> int:
     return web.main(config.load(args.mapping), args.port, args.quant)
 
 
+def cmd_site(argv: list[str]) -> int:
+    from . import web
+
+    p = argparse.ArgumentParser(prog="sonify site", description="Write the browser version's site, ready to "
+                                "deploy: the page, its scripts, model/ and _headers")
+    p.add_argument("--out", required=True, help="directory to write into (other files there are kept)")
+    p.add_argument("--model-url", default=None,
+                   help="where the ONNX graph is served (default: copy it into the site's model/)")
+    p.add_argument("--quant", default="q8", choices=["q8", "q4", "fp32"])
+    p.add_argument("--mapping", default=None)
+    args = p.parse_args(argv)
+    man = web.build_site(config.load(args.mapping), args.out, args.model_url, args.quant)
+    print(f"site -> {args.out}  (graph: {man['model_url']}, {man['model_bytes'] / 1e6:.0f} MB, "
+          f"sha256 {man['model_sha256'][:16]}...)")
+    return 0
+
+
 COMMANDS = {"capture": cmd_capture, "calibrate": cmd_calibrate, "features": cmd_features,
             "render": cmd_render, "examples": cmd_examples, "live": cmd_live, "export-onnx": cmd_export_onnx,
-            "web": cmd_web}
+            "web": cmd_web, "site": cmd_site}
 
 
 def main(argv: list[str] | None = None) -> int:

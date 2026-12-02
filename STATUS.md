@@ -2,7 +2,7 @@
 title: llm-sonify: hear a local LLM think
 state: active
 detail: docs/plan.md
-updated: 2026-11-25
+updated: 2026-12-02
 ---
 
 Sonify Qwen3-0.6B's internals while it generates: entropy, surprisal, top-k,
@@ -17,18 +17,22 @@ is done in all four phases: a voice-led melody in D dorian, harmony that
 moves with drift and comes home at full stops, a halo of the candidates,
 rests and light function words, quotes of recalled tokens, and live mode
 with OSC for melody, harmony and quotes. The readout stays the default and
-bit-identical. Next is a browser version (live mode on a web page, the model
-in the visitor's browser), in four phases. Phases 1-3 are done: our own
-ONNX export of the model step with the trace features computed inside,
-8-bit (622 MB, sounds like PyTorch, the user agrees); a Web Worker that
-runs it with onnxruntime-web (Chrome: 20 tokens/s on WebGPU, 5 on WASM,
-matching Python token for token); and both sound engines in JavaScript in
-an AudioWorklet, sample for sample the same as Python's renders
-(`sonify web`, web/bench.html plays the last run).
+bit-identical. The browser version (live mode on a web page, the model in
+the visitor's browser) is built in four phases: our own ONNX export of the
+model step with the trace features inside, 8-bit (622 MB); a Web Worker
+that runs it with onnxruntime-web (Chrome: 20 tokens/s on WebGPU, 4-5 on
+WASM, matching Python token for token); both sound engines in JavaScript in
+an AudioWorklet (same samples as Python; the user heard both, good); and
+the site, web/index.html (`sonify web`): load once (stored in the browser),
+type or pick a prompt, hear it live in either style with the text shown as
+it sounds. Checked in headless Chrome (`sonify.site_check`): every token at
+its clock time, the same notes as Python's render. Live since 2026-12-02 at
+https://sonify.mattdeeds.com (Cloudflare Pages, project llm-sonify; the
+model on Hugging Face, mdeeds/llm-sonify-qwen3-0.6b-onnx); redeploy with
+`python -m sonify.deploy`.
 
 ## Next
-- [ ] Listen: web/bench.html, Play after a run (ambient and readout) #hands
-- [ ] Browser phase 4: the site (live mode in the page, download progress, example prompts), then deploy
+- [ ] Try the live site in Chrome (and another browser), both styles #hands
 - [ ] Stretch goals (SAE feature motifs; weights as wavetables) only if asked
 
 ## Milestones
@@ -41,4 +45,4 @@ an AudioWorklet, sample for sample the same as Python's renders
 - [x] 2026-11-25 Browser version phase 1: 8-bit ONNX graph matches PyTorch
 - [x] 2026-11-25 Browser version phase 2: the model runs in Chrome (WebGPU, WASM)
 - [x] 2026-11-25 Browser version phase 3: the sound in JavaScript, same samples as Python
-- [ ] Browser version: live mode on a web page
+- [x] 2026-12-02 Browser version: live mode on a web page, https://sonify.mattdeeds.com

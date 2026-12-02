@@ -151,10 +151,10 @@ drive VCV Rack, SuperCollider or anything else alongside the built-in synth.
 | `/sonify/ctl/<name>` | value (f, 0-1) | ~47 Hz: the smoothed controls the synth uses. `entropy`, `surprisal`, `drift`, `band0`-`band3`, `reach`, `reach0`-`reach3`, `reach_abs`, `far`, `attn_ent0`-`attn_ent3` |
 | `/sonify/end` | stop reason (s) | the answer ends |
 
-## Browser version (in progress)
+## Browser version
 
-The plan is a web page where a visitor types a prompt and hears live mode,
-with the model running in their browser (no server). Ready-made browser
+A web page where a visitor types a prompt and hears live mode, with the
+model running in their browser (no server): `web/index.html`. Ready-made browser
 builds of Qwen3 only output logits, so the project exports its own graph:
 `sonify/onnx_model.py` writes Qwen3's forward step, with the trace features
 computed inside it, as ONNX, then quantizes it to fit a download. The same
@@ -189,11 +189,36 @@ sample (no 16-bit sample differs; through Chrome's float32 audio path, a few
 hundred samples per minute are one step away). The bench page plays the last
 run in either style.
 
+Phase 4 (the site): `web/index.html` loads the model (a 622 MB download the
+first time, then from the browser's Cache API), and plays any prompt live in
+either style, as `sonify live` does: the prompt sweep, then the clock pace,
+generation running ahead. The text shows as it is heard (colour = entropy,
+bold = accent, underline = recall). The six contrast prompts are one click
+away; Stop (or Esc) lets the echo ring out; each answer's trace downloads as
+JSONL for `sonify render x.jsonl --timing played`. In headless Chrome every
+token plays at its offline clock time and the worklet plays the same notes
+as Python's render of the same trace.
+
 ```sh
-uv run sonify web                      # serve web/ at http://localhost:8000/bench.html
+uv run sonify web                      # serve web/ at http://localhost:8000/ (bench: /bench.html)
+uv run sonify site --out DIR --model-url URL   # the site to deploy (model/, _headers); no URL: copy the graph in
 uv run python -m sonify.web_check      # the model: headless Chrome vs Python -> examples/web-q8/check.md
 uv run python -m sonify.sound_check    # the sound: JS and the worklet vs Python -> examples/web-q8/sound.md
+uv run python -m sonify.site_check     # the site, live, both styles -> examples/web-q8/site.md
 ```
+
+Live at **https://sonify.mattdeeds.com**: the site on Cloudflare Pages
+(project `llm-sonify`), the graph on Hugging Face
+([mdeeds/llm-sonify-qwen3-0.6b-onnx](https://huggingface.co/mdeeds/llm-sonify-qwen3-0.6b-onnx)).
+To redeploy after a change (needs `hf auth login` and `wrangler login`):
+
+```sh
+uv run python -m sonify.deploy         # the graph (only if it changed), then the site, pinned to the graph's commit
+```
+
+Hosting needs two headers (COOP `same-origin`, COEP `require-corp`, in the
+`_headers` file `sonify site` writes): without them WASM runs on one thread,
+1.4 tokens/s, below the ambient pace. WebGPU (~20 tokens/s) doesn't need them.
 
 Numbers and decisions: [`docs/plan.md`](docs/plan.md), "Browser version".
 
@@ -210,8 +235,9 @@ live.py      generation process -> normalize -> schedule on the Player -> soundd
 plot.py      PNG: controls + token text + bus levels + spectrogram
 examples.py  the contrast set and its measurements
 onnx_model.py   the browser version's graph: model step + features as ONNX, quantizing, OnnxCapturer
-web.py, web/    the browser version: local server; engine.js (worker), capture.js (records), bench.html,
-                sound/ (the engines in JS and the AudioWorklet)
+web.py, web/    the browser version: local server, site build; index.html + site.js (the site),
+                engine.js (worker), capture.js (records), bench.html, sound/ (the engines in JS,
+                the AudioWorklet and its live scheduler)
 cli.py       sonify ...
 ```
 

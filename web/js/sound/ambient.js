@@ -634,6 +634,17 @@ export class AmbientEngine {
     } else {
       pad = zeros2(n);
     }
+    // The end fade (and live mode's swell back in), before the pad reaches
+    // the reverb: faded after it, the reverb went on being fed and left a
+    // faint wash after the final release that never stopped.
+    if (this.ending || this.fade < 1.0) {
+      const [target, tau] = this.ending ? [0.0, this.fadeTau] : [1.0, this.fadeinTau];
+      let f1 = target + (this.fade - target) * Math.exp(-n / tau);
+      if (!this.ending && f1 > 0.9999) f1 = 1.0;
+      const ramp = linspace(this.fade, f1, n);
+      for (let ch = 0; ch < 2; ch++) for (let i = 0; i < n; i++) pad[ch][i] *= ramp[i];
+      this.fade = f1;
+    }
     const bl = A.blur;
     let b0 = 0.0, b1 = 0.0;
     if (this.en.timbre) [b0, b1] = c("entropy").map((v) => this.blur(v));
@@ -672,14 +683,6 @@ export class AmbientEngine {
       wet = zeros2(n);
     }
 
-    if (this.ending || this.fade < 1.0) {
-      const [target, tau] = this.ending ? [0.0, this.fadeTau] : [1.0, this.fadeinTau];
-      let f1 = target + (this.fade - target) * Math.exp(-n / tau);
-      if (!this.ending && f1 > 0.9999) f1 = 1.0;
-      const ramp = linspace(this.fade, f1, n);
-      for (let ch = 0; ch < 2; ch++) for (let i = 0; i < n; i++) pad[ch][i] *= ramp[i];
-      this.fade = f1;
-    }
     const mg = db(this.cfg.master.gain_db), mix = zeros2(n);
     for (let ch = 0; ch < 2; ch++) {
       for (let i = 0; i < n; i++) {

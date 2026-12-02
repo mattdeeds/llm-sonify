@@ -635,6 +635,17 @@ class AmbientEngine:
         else:
             pad = np.zeros((2, n))
 
+        # The end fade (and live mode's swell back in), before the pad
+        # reaches the reverb: faded after it, the reverb went on being fed
+        # and left a faint wash after the final release that never stopped.
+        if self.ending or self.fade < 1.0:
+            target, tau = (0.0, self.fade_tau) if self.ending else (1.0, self.fadein_tau)
+            f1 = target + (self.fade - target) * math.exp(-n / tau)
+            if not self.ending and f1 > 0.9999:
+                f1 = 1.0
+            pad = pad * np.linspace(self.fade, f1, n, endpoint=False)
+            self.fade = f1
+
         bl = A["blur"]
         if self.en["timbre"]:
             b0, b1 = (self._blur(v) for v in c("entropy"))
@@ -658,13 +669,6 @@ class AmbientEngine:
         else:
             echo = verb = wet = np.zeros((2, n))
 
-        if self.ending or self.fade < 1.0:
-            target, tau = (0.0, self.fade_tau) if self.ending else (1.0, self.fadein_tau)
-            f1 = target + (self.fade - target) * math.exp(-n / tau)
-            if not self.ending and f1 > 0.9999:
-                f1 = 1.0
-            pad = pad * np.linspace(self.fade, f1, n, endpoint=False)
-            self.fade = f1
         mix = (dry + halo + recall + chime + pad + wet) * db(self.cfg["master"]["gain_db"])
         out = self.limiter.process(mix)
         self.samples += n

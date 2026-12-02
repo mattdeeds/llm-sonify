@@ -26,22 +26,28 @@ export function traceSchedule(trace, cfg, bundle, mode = "clock") {
   return { events, controls: controlNames(bundle), endNotes, seconds: endNotes + cfg.playback.tail_s };
 }
 
+const modules = new WeakMap(); // AudioContext -> the worklet module, added once
+
 export class SoundOut {
   // A running AudioContext with the sonify worklet for one style.
-  static async create(bundle, style, { ctx = null, onPlayed = null } = {}) {
+  // onPlayed(m): each token as it sounds; onMessage(m): every message from the worklet.
+  static async create(bundle, style, { ctx = null, onPlayed = null, onMessage = null } = {}) {
     const cfg = bundle.styles[style];
     ctx = ctx ?? new AudioContext({ sampleRate: cfg.synth.sample_rate, latencyHint: "playback" });
-    await ctx.audioWorklet.addModule(new URL("./processor.js", import.meta.url));
+    if (!modules.has(ctx)) modules.set(ctx, ctx.audioWorklet.addModule(new URL("./processor.js", import.meta.url)));
+    await modules.get(ctx);
     const node = new AudioWorkletNode(ctx, "sonify", {
       numberOfInputs: 0, numberOfOutputs: 1, outputChannelCount: [2],
       processorOptions: { bundle, style, controls: controlNames(bundle) },
     });
     const out = new SoundOut(ctx, node, bundle, style);
     out.onPlayed = onPlayed;
+    out.onMessage = onMessage;
     await new Promise((resolve) => {
       node.port.onmessage = (e) => {
         if (e.data.type === "ready") resolve();
         else if (e.data.type === "played") out.onPlayed?.(e.data);
+        out.onMessage?.(e.data);
       };
     });
     node.connect(ctx.destination);
@@ -65,6 +71,7 @@ export class SoundOut {
   }
 
   async close() {
+    this.node.port.postMessage({ type: "dispose" });
     this.node.disconnect();
     await this.ctx.close();
   }

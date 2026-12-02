@@ -466,6 +466,19 @@ class Engine:
         else:
             drones = np.zeros((2, n))
 
+        # The end fade (and live mode's fade back in), before the drones
+        # reach the reverb: faded after it, the reverb went on being fed and
+        # left a faint wash after the final release that never stopped.
+        if self.ending or self.fade < 1.0:
+            target, tau = (0.0, self.fade_tau) if self.ending else (1.0, self.fadein_tau)
+            f1 = target + (self.fade - target) * math.exp(-n / tau)
+            if not self.ending and f1 > 0.9999:
+                f1 = 1.0
+            ramp = np.linspace(self.fade, f1, n, endpoint=False)
+            self.fade = f1
+            noise = noise * ramp
+            drones = drones * ramp
+
         if self.en["echo"]:
             r0, r1 = (float(np.clip(v, 0, 1)) for v in c("reach"))
             ra = float(np.clip(c("reach_abs")[1], 0, 1))
@@ -482,15 +495,6 @@ class Engine:
         else:
             echo = verb = wet = np.zeros((2, n))
 
-        if self.ending or self.fade < 1.0:
-            target, tau = (0.0, self.fade_tau) if self.ending else (1.0, self.fadein_tau)
-            f1 = target + (self.fade - target) * math.exp(-n / tau)
-            if not self.ending and f1 > 0.9999:
-                f1 = 1.0
-            ramp = np.linspace(self.fade, f1, n, endpoint=False)
-            self.fade = f1
-            noise = noise * ramp
-            drones = drones * ramp
         mix = (chord + noise + accent + drones + wet) * db(cfg["master"]["gain_db"])
         out = self.limiter.process(mix)
         if self.meter:

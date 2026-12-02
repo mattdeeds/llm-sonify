@@ -1,19 +1,24 @@
 """The browser version, locally: `sonify web` builds web/model/ (manifest,
 tokenizer, a link to the ONNX graph) and serves web/ with the headers that
-onnxruntime-web's WASM threads need (cross-origin isolation).
+onnxruntime-web's WASM threads need (cross-origin isolation). `sonify site`
+writes the copy to deploy.
 
-    sonify web [--port 8000] [--quant q8]      then open http://localhost:8000/bench.html
+    sonify web [--port 8000] [--quant q8]      then open http://localhost:8000/ (the site)
+                                               or /bench.html (the developer page)
+    sonify site --out DIR [--model-url URL]    the deployable site
 
 See docs/plan.md, "Browser version".
 """
 from __future__ import annotations
 
 import functools
+import hashlib
 import http.server
 import json
 import math
 import os
 import shutil
+from pathlib import Path
 
 from . import config
 from .config import PROJECT_DIR, variant
@@ -42,13 +47,17 @@ def build_model_dir(cfg: dict, quant: str = "q8") -> dict:
     link = MODEL_DIR / f"model.{quant}.onnx"
     link.unlink(missing_ok=True)
     link.symlink_to(os.path.relpath(graph, MODEL_DIR))
+    st = graph.stat()
     tok = AutoTokenizer.from_pretrained(mid)
     capture = dict(cfg["capture"])
     manifest = {
         "model": mid,
         "variant": variant({**cfg, "model": {**cfg["model"], "onnx": quant}}),
         "model_file": link.name,
-        "model_bytes": graph.stat().st_size,
+        # The page keeps the graph in the Cache API under this URL: a new
+        # export gets a new URL, so a stale copy is never used.
+        "model_url": f"{link.name}?v={st.st_size}-{int(st.st_mtime)}",
+        "model_bytes": st.st_size,
         "tokenizer": "tokenizer.json",
         "tokenizer_config": "tokenizer_config.json",
         "prompt_format": cfg["model"]["prompt_format"],
@@ -63,6 +72,49 @@ def build_model_dir(cfg: dict, quant: str = "q8") -> dict:
     bundle = sound_bundle(mid, meta["n_layers"], manifest["variant"])
     (MODEL_DIR / "sound.json").write_text(json.dumps(bundle))
     return manifest
+
+
+SITE_FILES = ["index.html", "js/engine.js", "js/capture.js", "js/site.js"]
+HEADERS = ("/*\n"
+           "  Cross-Origin-Opener-Policy: same-origin\n"
+           "  Cross-Origin-Embedder-Policy: require-corp\n")
+
+
+def sha256(path: Path) -> str:
+    h = hashlib.sha256()
+    with open(path, "rb") as fh:
+        while chunk := fh.read(1 << 24):
+            h.update(chunk)
+    return h.hexdigest()
+
+
+def build_site(cfg: dict, out_dir: str | Path, model_url: str | None = None, quant: str = "q8") -> dict:
+    """The site to deploy, in out_dir: the page and its scripts (no bench,
+    no tests), model/ with the manifest, tokenizer and sound bundle, and
+    _headers (Cloudflare Pages / Netlify syntax) with the cross-origin
+    isolation headers WASM threads need. model_url: where the graph is
+    served (e.g. a Hugging Face file pinned to a commit); without it the
+    graph is copied into model/ with its hash in the URL. Writes only these
+    files; anything else in out_dir stays."""
+    man = build_model_dir(cfg, quant)
+    graph = (MODEL_DIR / man["model_file"]).resolve()
+    out = Path(out_dir)
+    for rel in SITE_FILES + [f"js/sound/{p.name}" for p in sorted((WEB_DIR / "js" / "sound").glob("*.js"))]:
+        dest = out / rel
+        dest.parent.mkdir(parents=True, exist_ok=True)
+        shutil.copyfile(WEB_DIR / rel, dest)
+    (out / "model").mkdir(parents=True, exist_ok=True)
+    for name in ("sound.json", man["tokenizer"], man["tokenizer_config"]):
+        shutil.copyfile(MODEL_DIR / name, out / "model" / name)
+    man = {**man, "model_sha256": sha256(graph)}
+    if model_url:
+        man["model_url"] = model_url
+    else:
+        shutil.copyfile(graph, out / "model" / man["model_file"])
+        man["model_url"] = f"{man['model_file']}?v={man['model_sha256'][:16]}"
+    (out / "model" / "manifest.json").write_text(json.dumps(man, indent=1))
+    (out / "_headers").write_text(HEADERS)
+    return man
 
 
 def sound_bundle(model_id: str, n_layers: int, trace_variant: str | None = None) -> dict:
@@ -125,8 +177,9 @@ class _Handler(http.server.SimpleHTTPRequestHandler):
 
     def end_headers(self):
         # Cross-origin isolation (SharedArrayBuffer, so WASM can use threads).
-        self.send_header("Cross-Origin-Opener-Policy", "same-origin")
-        self.send_header("Cross-Origin-Embedder-Policy", "require-corp")
+        if getattr(self.server, "isolate", True):
+            self.send_header("Cross-Origin-Opener-Policy", "same-origin")
+            self.send_header("Cross-Origin-Embedder-Policy", "require-corp")
         self.send_header("Cache-Control", "no-cache")
         super().end_headers()
 
@@ -136,9 +189,13 @@ class _Handler(http.server.SimpleHTTPRequestHandler):
         super().log_message(fmt, *args)
 
 
-def make_server(port: int = 8000, quiet: bool = False) -> http.server.ThreadingHTTPServer:
-    srv = http.server.ThreadingHTTPServer(("127.0.0.1", port), functools.partial(_Handler, directory=str(WEB_DIR)))
+def make_server(port: int = 8000, quiet: bool = False, isolate: bool = True,
+                directory: str | os.PathLike = WEB_DIR) -> http.server.ThreadingHTTPServer:
+    """isolate=False leaves out the cross-origin isolation headers (as on a
+    host that can't set them: WASM then runs on one thread)."""
+    srv = http.server.ThreadingHTTPServer(("127.0.0.1", port), functools.partial(_Handler, directory=str(directory)))
     srv.quiet = quiet
+    srv.isolate = isolate
     return srv
 
 
@@ -146,7 +203,8 @@ def main(cfg: dict, port: int = 8000, quant: str = "q8") -> int:
     m = build_model_dir(cfg, quant)
     srv = make_server(port)
     print(f"web/model/: {m['model_file']} ({m['model_bytes'] / 1e6:.0f} MB), tokenizer, manifest")
-    print(f"serving web/ at http://localhost:{srv.server_address[1]}/bench.html  (Ctrl-C to stop)")
+    print(f"serving web/ at http://localhost:{srv.server_address[1]}/  (the site; /bench.html: the bench)  "
+          "(Ctrl-C to stop)")
     try:
         srv.serve_forever()
     except KeyboardInterrupt:

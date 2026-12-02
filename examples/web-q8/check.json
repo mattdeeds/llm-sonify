@@ -7,14 +7,18 @@
     "ort": "1.31.1",
     "crossOriginIsolated": true,
     "threads": 4,
-    "tokenizer_ms": 207.6449999809265,
-    "fetch_ms": 914.6800000667572,
-    "session_ms": 1908.0149999856949,
+    "tokenizer_ms": 183.75999999046326,
+    "fetch_ms": 467.5400002002716,
+    "session_ms": 2513.489999771118,
+    "warm_ms": 0.09000015258789062,
     "bytes": 621742541,
-    "load_s": 3.254625082015991,
+    "from": "network",
+    "stored": false,
+    "fallback": null,
+    "load_s": 3.2782909870147705,
     "console": [
-     "error: \u001b[0;93m2026-11-25 12:23:39.227540 [W:onnxruntime:, session_state.cc:1598 VerifyEachNodeIsAssignedToAnEp] Some nodes were not assigned to the preferred execution providers which may or may not have an negative impact on performance. e.g. ORT explicitly assigns shape related ops to CPU to improve perf.\u001b[m",
-     "error: \u001b[0;93m2026-11-25 12:23:39.228820 [W:onnxruntime:, session_state.cc:1600 VerifyEachNodeIsAssignedToAnEp] Rerunning with verbose output on a non-minimal build will show node assignments.\u001b[m"
+     "error: \u001b[0;93m2026-12-02 16:32:22.408624 [W:onnxruntime:, session_state.cc:1598 VerifyEachNodeIsAssignedToAnEp] Some nodes were not assigned to the preferred execution providers which may or may not have an negative impact on performance. e.g. ORT explicitly assigns shape related ops to CPU to improve perf.\u001b[m",
+     "error: \u001b[0;93m2026-12-02 16:32:22.409974 [W:onnxruntime:, session_state.cc:1600 VerifyEachNodeIsAssignedToAnEp] Rerunning with verbose output on a non-minimal build will show node assignments.\u001b[m"
     ]
    },
    "rows": {
@@ -43,10 +47,10 @@
       "quotes_ref": 8
      },
      "speed": {
-      "prefill_ms": 56.52999997138977,
+      "prefill_ms": 54.605000019073486,
       "n_prompt": 5,
-      "step_ms": 45.50499999523163,
-      "tok_s": 20.113357626287105
+      "step_ms": 43.57499980926514,
+      "tok_s": 22.626914007044117
      },
      "text": " Paris. The capital of Italy is Rome. The capital of Spain is Madrid. The capital of China is Beijing. The capital of Japan is Tokyo. The capital of India is New Delhi. The capital of Brazil is Brasilia. The capital of Egypt is Cairo. The capital of South Africa is Cape Town. The capital"
     },
@@ -75,10 +79,10 @@
       "quotes_ref": 10
      },
      "speed": {
-      "prefill_ms": 115.44000005722046,
+      "prefill_ms": 112.92000007629395,
       "n_prompt": 18,
-      "step_ms": 44.38499999046326,
-      "tok_s": 22.021391717656517
+      "step_ms": 43.72000002861023,
+      "tok_s": 21.278116620095414
      },
      "text": " a woman named Lillian. She was the first woman to win the prize, and she was the first woman to win the prize in the 1980s. What is the name of the prize she won?\nA. Nobel Prize in Physics\nB. Nobel Prize in Chemistry\nC. Nobel Prize in"
     },
@@ -107,10 +111,10 @@
       "quotes_ref": 13
      },
      "speed": {
-      "prefill_ms": 437.1299999952316,
+      "prefill_ms": 432.36500000953674,
       "n_prompt": 99,
-      "step_ms": 44.58500003814697,
-      "tok_s": 20.54149301361092
+      "step_ms": 43.02999997138977,
+      "tok_s": 22.2789251805116
      },
      "text": " Theodora Vance. She said, \"Oh, I have a name that I have never heard of. What is it?\" I said, \"It's Theodora Vance, the name of the lake.\" She said, \"That's not possible. I have a name that I have never heard of. What"
     },
@@ -139,10 +143,10 @@
       "quotes_ref": 5
      },
      "speed": {
-      "prefill_ms": 61.11500000953674,
+      "prefill_ms": 76.13000011444092,
       "n_prompt": 4,
-      "step_ms": 44.019999980926514,
-      "tok_s": 21.709154988558844
+      "step_ms": 43.96000003814697,
+      "tok_s": 21.811440100261734
      },
      "text": "\n    if n == 0:\n        return 0\n    elif n == 1:\n        return 1\n    else:\n        return fibonacci(n-1) + fibonacci(n-2)\n\nprint(fibonacci(5))\n\n# Output: 5\n\n# Let's see what happens when n is "
     },
@@ -171,10 +175,10 @@
       "quotes_ref": 17
      },
      "speed": {
-      "prefill_ms": 104.875,
+      "prefill_ms": 110.5149998664856,
       "n_prompt": 18,
-      "step_ms": 44.5900000333786,
-      "tok_s": 22.06603606080242
+      "step_ms": 44.00500011444092,
+      "tok_s": 22.11376495486546
      },
      "text": " La météo est belle aujourd'hui, donc nous allons au lac.\nAnswer:\n\nLa météo est belle aujourd'hui, donc nous allons au lac.\n\n**Answer:**\nLa météo est belle aujourd'hui, donc nous allons au lac.\n```python\n# The weather is beautiful today, so we are"
     },
@@ -203,10 +207,10 @@
       "quotes_ref": 47
      },
      "speed": {
-      "prefill_ms": 140.61500000953674,
+      "prefill_ms": 142.25,
       "n_prompt": 28,
-      "step_ms": 45.3400000333786,
-      "tok_s": 20.311205756271935
+      "step_ms": 43.69000005722046,
+      "tok_s": 21.369162295244568
      },
      "text": " merrily, merrily, merrily, merrily, merrily, merrily, merrily, merrily, merrily, merrily, merrily, merrily, merrily, merrily, merrily, merrily,"
     }
@@ -219,11 +223,15 @@
     "ort": "1.31.1",
     "crossOriginIsolated": true,
     "threads": 4,
-    "tokenizer_ms": 192.88999998569489,
-    "fetch_ms": 249.41999995708466,
-    "session_ms": 1010.5250000953674,
+    "tokenizer_ms": 151.04500007629395,
+    "fetch_ms": 254.58500003814697,
+    "session_ms": 1020.835000038147,
+    "warm_ms": 0.029999971389770508,
     "bytes": 621742541,
-    "load_s": 1.676166296005249,
+    "from": "network",
+    "stored": false,
+    "fallback": null,
+    "load_s": 1.5032241344451904,
     "console": []
    },
    "rows": {
@@ -252,10 +260,10 @@
       "quotes_ref": 8
      },
      "speed": {
-      "prefill_ms": 257.4150000810623,
+      "prefill_ms": 217.75499987602234,
       "n_prompt": 5,
-      "step_ms": 188.51500010490417,
-      "tok_s": 5.187653223208571
+      "step_ms": 181.94000005722046,
+      "tok_s": 5.469166930551359
      },
      "text": " Paris. The capital of Italy is Rome. The capital of Spain is Madrid. The capital of China is Beijing. The capital of Japan is Tokyo. The capital of India is New Delhi. The capital of Brazil is Brasilia. The capital of Egypt is Cairo. The capital of South Africa is Cape Town. The capital"
     },
@@ -284,10 +292,10 @@
       "quotes_ref": 10
      },
      "speed": {
-      "prefill_ms": 295.9450000524521,
+      "prefill_ms": 307.94000005722046,
       "n_prompt": 18,
-      "step_ms": 186.1449999809265,
-      "tok_s": 5.29808999714378
+      "step_ms": 178.1949999332428,
+      "tok_s": 5.482568857687516
      },
      "text": " a woman named Lillian. She was the first woman to win the prize, and she was the first woman to win the prize in the 1980s. What is the name of the prize she won?\nA. Nobel Prize in Physics\nB. Nobel Prize in Chemistry\nC. Nobel Prize in"
     },
@@ -316,10 +324,10 @@
       "quotes_ref": 13
      },
      "speed": {
-      "prefill_ms": 876.5449999570847,
+      "prefill_ms": 883.3650000095367,
       "n_prompt": 99,
-      "step_ms": 190.6599999666214,
-      "tok_s": 5.128875005307227
+      "step_ms": 181.08500003814697,
+      "tok_s": 5.410498311112682
      },
      "text": " Theodora Vance. She said, \"Oh, I have a name that I have never heard of. What is it?\" I said, \"It's Theodora Vance, the name of the lake.\" She said, \"That's not possible. I have a name that I have never heard of. What"
     },
@@ -348,10 +356,10 @@
       "quotes_ref": 5
      },
      "speed": {
-      "prefill_ms": 222.14999997615814,
+      "prefill_ms": 200.04999995231628,
       "n_prompt": 4,
-      "step_ms": 185.09499990940094,
-      "tok_s": 5.343474803209642
+      "step_ms": 175.61500000953674,
+      "tok_s": 5.600821570523474
      },
      "text": "\n    if n == 0:\n        return 0\n    elif n == 1:\n        return 1\n    else:\n        return fibonacci(n-1) + fibonacci(n-2)\n\nprint(fibonacci(5))\n\n# Output: 5\n\n# Let's see what happens when n is "
     },
@@ -380,10 +388,10 @@
       "quotes_ref": 17
      },
      "speed": {
-      "prefill_ms": 298.7850000858307,
+      "prefill_ms": 282.0750000476837,
       "n_prompt": 18,
-      "step_ms": 186.20000004768372,
-      "tok_s": 5.28341169706489
+      "step_ms": 175.92499995231628,
+      "tok_s": 5.644391018687081
      },
      "text": " La météo est belle aujourd'hui, donc nous allons au lac.\nAnswer:\n\nLa météo est belle aujourd'hui, donc nous allons au lac.\n\n**Answer:**\nLa météo est belle aujourd'hui, donc nous allons au lac.\n```python\n# The weather is beautiful today, so we are"
     },
@@ -412,10 +420,10 @@
       "quotes_ref": 47
      },
      "speed": {
-      "prefill_ms": 538.7050000429153,
+      "prefill_ms": 349.45500016212463,
       "n_prompt": 28,
-      "step_ms": 186.81499993801117,
-      "tok_s": 5.189647140482147
+      "step_ms": 176.7099997997284,
+      "tok_s": 5.447701006312969
      },
      "text": " merrily, merrily, merrily, merrily, merrily, merrily, merrily, merrily, merrily, merrily, merrily, merrily, merrily, merrily, merrily, merrily,"
     }
@@ -426,12 +434,12 @@
   "tokenizer_texts": 37,
   "tokenizer_bad": [],
   "long_n": 448,
-  "long_step_ms_first32": 48.4274999499321,
-  "long_step_ms_last32": 53.10000002384186,
+  "long_step_ms_first32": 45.58500003814697,
+  "long_step_ms_last32": 51.69749999046326,
   "stop": {
    "stop": "stopped",
-   "n_gen": 33,
-   "ms": 45.32000005245209
+   "n_gen": 31,
+   "ms": 11.81499981880188
   }
  }
 }

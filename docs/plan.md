@@ -563,6 +563,124 @@ Phases (stop after each):
 - To watch in phase 4: the engines allocate their block buffers each
   block (garbage on the audio thread); the ambient worklet precomputes its
   20 chime waves at start (~54 MB, under a second).
+- User, after browser phase 3: both styles in bench.html sound good.
+
+### Browser phase 4 design (the site)
+
+- `web/index.html` + `js/site.js`, one page: load the model (download
+  progress, then "stored in your browser"), a prompt box, the six contrast
+  prompts as one-click examples, the style (ambient or readout), the length,
+  Play and Stop. The text appears as it is heard, as live mode prints it:
+  colour = entropy, bold = surprisal accent, underline = recall (reach >
+  0.8), the prompt dim during the sweep. A short "what you hear" per style.
+- Live scheduling is `Live.play`'s, moved into the worklet (processor.js):
+  the main thread sends each record with its controls, the worklet gives it
+  a time from its own clock (`pl.t + lead`, the prompt sweep, then the
+  clock pace with rests; if generation falls behind, the clock waits) and
+  calls the same Player. Python reads `pl.t` from another thread; the
+  worklet reads it between blocks, so it is exact. Each played token comes
+  back with the AudioContext time its block starts, and the page shows it
+  when `getOutputTimestamp()` says it is being heard.
+- The model is stored with the Cache API the first time (the download is
+  streamed into the cache and into memory at once), so a second visit loads
+  from disk. "Forget the model" deletes it.
+- Backend: WebGPU when the browser has it, else WASM; if a WebGPU session
+  fails to build, WASM. A two-token warm-up after loading compiles the
+  WebGPU kernels, as `sonify live` warms up.
+- GC on the audio thread: measured instead of rewritten. A 52 s ambient and
+  a 21 s readout render in Node with `--trace-gc`: 20 scavenges a second
+  (readout), median 0.04-0.08 ms, max 0.7 ms (at start), two small
+  mark-compacts (≤3.7 ms, at load). One 128-frame quantum is 2.7 ms, so
+  the per-block buffers stay; the engines are unchanged and stay checked
+  sample for sample against Python.
+- A trace of each run (JSONL, `t_play` on the played records, as
+  `out/live/`) can be downloaded, so `sonify render x.jsonl --timing played`
+  re-renders what the browser played.
+- `sonify site` writes the deployable copy (no bench, no tests; the
+  manifest points at the weights' URL).
+
+### Browser phase 4 results (the site)
+
+- `web/index.html` + `js/site.js`; processor.js gained the live scheduler
+  (`prompt`, `header`, `rec`, `end`, `halt`, `dispose`) and the context
+  time of each played block; engine.js gained the Cache API, the auto
+  backend (WebGPU, else WASM; WASM if the WebGPU session fails), a warm-up
+  and the prompt's first two tokens as text. The bench still works
+  (`web_check` and `sound_check` give the same numbers as in phases 2-3).
+- The check (`python -m sonify.site_check`, headless Chrome through
+  `window.site`, `examples/web-q8/site.md`): the six examples, 24 tokens,
+  in both styles, played live.
+  - Every token plays at its offline clock time: the browser's `t_play`
+    against `features.token_onsets`, relative to the first token, within
+    3e-13 s (float rounding).
+  - Each sound starts in the block of its slot: the AudioContext time of
+    the block against the slot, within 2.7-4.0 ms (one block is 5.3 ms).
+  - The worklet plays what Python's `render_trace(mode="played")` of the
+    same trace plays, on every token (notes, levels, chords, quotes): live
+    in the browser = `sonify render --timing played`.
+  - Every played token is shown, in order. Stop 6 s into a 256-token
+    answer: 100 of 200 generated records played, none scheduled after the
+    release, the run over 0.1 s later. Console clean.
+- Loading: first visit 4.3 s on localhost (download 2.0 s, session 1.5 s,
+  warm-up 0.3 s); a second visit reads the model from the Cache API (0.3 s)
+  and is ready in 2.4 s. Chrome's incognito-like default profile refuses
+  to store 622 MB (`cache.put` fails, the page goes on without storing);
+  a normal profile stores it.
+- Backends: WebGPU ~22 tokens/s with or without cross-origin isolation.
+  WASM with isolation, 4 threads: 3-5.5 tokens/s (3.1 while the Mac was
+  busy), about the readout's 4; without isolation, one thread: 1.3
+  tokens/s, below ambient's 2. So the host has to send COOP/COEP.
+- The model's URL is the Cache API key, so each graph gets its own URL:
+  locally `?v=<size>-<mtime>`, deployed pinned to the Hugging Face commit
+  (or `?v=<sha256>` when the graph is copied into the site).
+- Hosting (user's choice, 2026-12-02, after first picking a Hugging Face
+  Space): the graph on Hugging Face, the site on Cloudflare Pages at
+  https://sonify.mattdeeds.com (mattdeeds.com is a zone in the user's
+  Cloudflare account). `python -m sonify.deploy` puts the graph in the
+  model repo `mdeeds/llm-sonify-qwen3-0.6b-onnx` (model card, Qwen's
+  LICENSE; skipped if the sha256 there matches), builds the site pinned to
+  the commit that last changed the graph, and runs `wrangler pages deploy`
+  to the Pages project `llm-sonify` (llm-sonify.pages.dev). `_headers`
+  gives the isolation. The custom domain was set up once through the API:
+  adding it to the project created no DNS record, so a proxied CNAME
+  `sonify -> llm-sonify.pages.dev` was added by hand. (A Space page shows
+  the site in a non-isolated iframe; the page still links to itself when
+  framed.)
+- Tested before deploying: the built site on one origin, the graph on
+  another with CORS (as huggingface.co serves it): isolated, fetched
+  cross-origin under COEP, stored, and read from the cache on the next
+  visit.
+- Deployed 2026-12-02 (graph at commit 4e2795d of the model repo).
+  huggingface.co redirects to its Xet CDN; both send CORS. The live site in
+  headless Chrome: cross-origin isolated, WebGPU, 622 MB from Hugging Face
+  in 11.8 s (ready in 17 s), stored; ambient/recall and readout/french
+  played with every token on its slot and the same notes as Python's
+  render; a second visit read the cache (ready 2.7 s) and ran WASM on 4
+  threads at 4.7 tokens/s. Console clean.
+- Fixed after deploying (user: Load started faint music): a fresh engine
+  already plays its bed (ambient pad, readout drones; -25 dB peak, no
+  tokens needed), and the worklet started rendering at the Load click. The
+  worklet now sleeps (outputs zeros, its clock stopped) until a prompt or
+  Play, fades in over 0.15 s as live.py's stream does, and after a final
+  release + tail_s fades out over 1 s and sleeps again. Measured on the
+  live site with an AnalyserNode: silent after Load, -29/-22 dB RMS
+  playing (ambient/readout), silent tail_s + 2.5 s after. With a schedule
+  (the offline checks) the worklet renders at once at unity gain and
+  never sleeps.
+- The engines' end fade came after the reverb send (Python and JS): the
+  pad (ambient) and the drones (readout) went on feeding the reverb after
+  the final release, a wash that never stopped (ambient -40 dB peak,
+  readout -56 dB; `sonify live` played it between prompts). Fixed in both
+  engines, with the user's go-ahead (2026-12-02): the fade now comes before
+  the sends. The six examples in both styles are sample-identical up to
+  the release and differ from ~36 ms after it; the tails now decay
+  (ambient's last tail second -40 to -46 dB peak, was -25 to -37; an idle
+  engine is at -56 dB 10 s after a release, -91 dB at 20 s). Summaries
+  re-rendered from the saved traces: whole-render RMS moves by <= 0.01 dB.
+  JS still matches Python (`sound_check`: same max differences, no 16-bit
+  sample differs).
+- Not done: tokens that are part of a UTF-8 character (CJK, emoji) show as
+  U+FFFD, as live mode prints them (the record's text is per token).
 
 ## Phases
 
@@ -573,4 +691,4 @@ Phases (stop after each):
 5. Live mode (sounddevice + OSC). Done 2026-11-23.
 6. Stretch, only when asked: SAE feature motifs; weights as wavetables.
 7. Ambient style, in four phases (above). Done 2026-11-24.
-8. Browser version, in four phases (above). Phases 1-3 done 2026-11-25 (q8; the model in the browser; the sound in JS).
+8. Browser version, in four phases (above). Phases 1-3 done 2026-11-25 (q8; the model in the browser; the sound in JS); phase 4 (the site) done 2026-12-02, live at https://sonify.mattdeeds.com (Cloudflare Pages; the model on Hugging Face).
