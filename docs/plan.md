@@ -11,7 +11,7 @@ from far back, topic switches, loops.
 | Model | `Qwen/Qwen3-0.6B`, plain continuation, greedy | Already in the HF cache. All 28 layers are softmax attention, so attention reach works in every layer. Qwen3.5-0.8B is newer but 18 of its 24 layers are linear attention (Gated DeltaNet) with no attention weights. |
 | Device | CPU, fp32 | 25.8 tok/s with hidden states + attention weights vs 20.8 on MPS |
 | Live audio | sounddevice, plus OSC out of the control signals | Same numpy synth live and offline. OSC lets VCV Rack or SuperCollider play along. SuperCollider isn't installed. |
-| Location | `nursery/audio/experiments/llm-sonify`, no repo of its own | The two-tier rule for young projects |
+| Location | `nursery/audio/experiments/llm-sonify`; since 2026-12-02 mirrored to github.com/mattdeeds/llm-sonify (public, MIT) | The two-tier rule for young projects; the site links its source |
 
 ## Pipeline
 

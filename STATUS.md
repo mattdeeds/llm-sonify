@@ -31,11 +31,12 @@ https://sonify.mattdeeds.com (Cloudflare Pages, project llm-sonify; the
 model on Hugging Face, mdeeds/llm-sonify-qwen3-0.6b-onnx); redeploy with
 `python -m sonify.deploy`. The site now looks like the infographic, with a
 live score of the last tokens heard, and can play a MIDI synth (Web MIDI).
+The source is mirrored, public and MIT, at github.com/mattdeeds/llm-sonify
+(`git subtree push` from nursery; nursery stays the working copy).
 
 ## Next
 - [ ] Try the live site in Chrome (and another browser), both styles #hands
 - [ ] Try MIDI out with a real synth or a DAW (IAC Driver) #hands
-- [ ] Decide on a separate GitHub repo for the source (the footer links it once it exists)
 - [ ] Stretch goals (SAE feature motifs; weights as wavetables) only if asked
 
 ## Milestones

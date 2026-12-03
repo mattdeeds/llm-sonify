@@ -6,13 +6,15 @@ candidates it weighed, how hard each depth of the network worked, how far back
 it looked, and how far its state moved. The aim is a sound you can learn to
 read by ear: confident or unsure, recalling, switching topic, stuck in a loop.
 
-For a one-page visual explainer, open [`docs/infographic.html`](docs/infographic.html)
-in a browser. It plots real per-token values from the example traces.
+Try it in your browser at **https://sonify.mattdeeds.com** (the model runs
+locally, a 622 MB download). For a one-page visual explainer, open
+[`docs/infographic.html`](docs/infographic.html) in a browser. It plots real
+per-token values from the example traces.
 
 ## Setup
 
 ```sh
-cd audio/experiments/llm-sonify
+git clone https://github.com/mattdeeds/llm-sonify && cd llm-sonify
 uv sync                       # torch, transformers, numpy, scipy, matplotlib, sounddevice, python-osc
 uv sync --extra web           # also onnx, onnxruntime, playwright: the browser version
 ```
@@ -264,3 +266,8 @@ so a live session and its offline re-render are the same samples.
 Design notes, decisions and the gotchas found on the way (post-norm hidden
 states, the attention sink, massive-activation dimensions, reach growing with
 context length) are in [`docs/plan.md`](docs/plan.md).
+
+## Licence
+
+MIT ([`LICENSE`](LICENSE)). The model is Qwen3-0.6B by the Qwen team, Apache 2.0;
+the site's fonts (`web/fonts/`) are under the SIL Open Font License.

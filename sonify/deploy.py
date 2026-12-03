@@ -34,7 +34,7 @@ from . import config, web
 MODEL_REPO = "llm-sonify-qwen3-0.6b-onnx"
 PAGES_PROJECT = "llm-sonify"
 SITE_URL = "https://sonify.mattdeeds.com"
-REPO_URL = None  # the source, linked from the page's footer once it has its own repo
+REPO_URL = "https://github.com/mattdeeds/llm-sonify"  # the source, linked from the page's footer
 
 
 def model_card() -> str:
@@ -66,8 +66,8 @@ measurements summarize.
   `attn_reach`, `attn_reach_max`, `attn_far`, `attn_entropy`, `attn_sink`, `attn_peak`
   (where attention goes); [Q, 1024]: `pre`, `post`, `mid` (hidden states for drift); and
   `present_key_<l>` / `present_value_<l>`, the cache for the next step.
-- Made with `sonify export-onnx`; checked against the PyTorch model (normalized controls within
-  0.004 on a 0-1 scale).
+- Made with `sonify export-onnx` ([source]({REPO_URL})); checked against the PyTorch model
+  (normalized controls within 0.004 on a 0-1 scale).
 
 Derived from [Qwen/Qwen3-0.6B](https://huggingface.co/Qwen/Qwen3-0.6B) by the Qwen team, Apache 2.0
 (LICENSE).
