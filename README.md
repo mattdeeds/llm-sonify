@@ -1,8 +1,12 @@
 # llm-sonify
 
-This project came about by taking the idea of bio-sonification, translating an organism’s bio-signals into sound or music, and seeing if you could apply it to language models. Here the "bio-signal" is a small language model thinking. Using Qwen3-0.6B, each token the model generates becomes sound: how sure it is, which
-candidates it weighed, how hard each depth of the network worked, how far back
-it looked, and how far its state moved. Everything is run locally in your browser and the model is downloaded from Hugging Face (622 MB) during first use.
+This project came about by taking the idea of bio-sonification, translating an organism’s bio-signals into sound or music, and seeing if you could apply it to language models. Here the "bio-signal" is a small language model thinking. Using Qwen3-0.6B, each token the model generates becomes sound: how sure it is, which candidates it weighed, how hard each layer of the network worked, how far back it looked, and how far its state moved. Everything runs locally in your browser (622 MB model download on first use).
+
+Instead of having a model write MIDI notes or control a DAW, this is more like sticking probes in its "brain" and letting those signals make the sound. Apart from the sound settings, the only control you have is the prompt.
+
+The readout mode is built so you can hear by ear how the model is behaving, but it isn't very musical. The ambient mode aims to be more musical and pleasant to listen to. It's fun to try different prompts to coax more musical structures out of it; prompts that make it repeat itself work especially well.
+
+On the site you can also edit some of the settings behind the sounds, or send the notes to your DAW or hardware synths over Web MIDI.
 
 Try it at **https://sonify.mattdeeds.com**
 
