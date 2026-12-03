@@ -74,10 +74,17 @@ def build_model_dir(cfg: dict, quant: str = "q8") -> dict:
     return manifest
 
 
-SITE_FILES = ["index.html", "js/engine.js", "js/capture.js", "js/site.js"]
+SITE_SCRIPTS = ["engine.js", "capture.js", "site.js", "midi.js", "score.js", "score-example.js"]
+# Cross-origin isolation everywhere; the scripts' directory is named by their
+# hash, so they can be kept for good (mattdeeds.com's zone would otherwise
+# have browsers keep .js files for 4 hours, stale after a deploy).
 HEADERS = ("/*\n"
            "  Cross-Origin-Opener-Policy: same-origin\n"
-           "  Cross-Origin-Embedder-Policy: require-corp\n")
+           "  Cross-Origin-Embedder-Policy: require-corp\n"
+           "/js-*\n"
+           "  Cache-Control: public, max-age=31536000, immutable\n"
+           "/fonts/*\n"
+           "  Cache-Control: public, max-age=604800\n")
 
 
 def sha256(path: Path) -> str:
@@ -88,25 +95,41 @@ def sha256(path: Path) -> str:
     return h.hexdigest()
 
 
-def build_site(cfg: dict, out_dir: str | Path, model_url: str | None = None, quant: str = "q8") -> dict:
-    """The site to deploy, in out_dir: the page and its scripts (no bench,
-    no tests), model/ with the manifest, tokenizer and sound bundle, and
+def build_site(cfg: dict, out_dir: str | Path, model_url: str | None = None, quant: str = "q8",
+               repo_url: str | None = None) -> dict:
+    """The site to deploy, in out_dir: the page, its fonts and its scripts
+    (no bench, no tests) in js-<hash>/ (the hash of the scripts, so a change
+    gets new URLs), model/ with the manifest, tokenizer and sound bundle, and
     _headers (Cloudflare Pages / Netlify syntax) with the cross-origin
     isolation headers WASM threads need. model_url: where the graph is
     served (e.g. a Hugging Face file pinned to a commit); without it the
-    graph is copied into model/ with its hash in the URL. Writes only these
-    files; anything else in out_dir stays."""
+    graph is copied into model/ with its hash in the URL. repo_url: the
+    source, linked from the page. Writes only these files; anything else in
+    out_dir stays."""
     man = build_model_dir(cfg, quant)
     graph = (MODEL_DIR / man["model_file"]).resolve()
     out = Path(out_dir)
-    for rel in SITE_FILES + [f"js/sound/{p.name}" for p in sorted((WEB_DIR / "js" / "sound").glob("*.js"))]:
-        dest = out / rel
+    scripts = SITE_SCRIPTS + [f"sound/{p.name}" for p in sorted((WEB_DIR / "js" / "sound").glob("*.js"))]
+    h = hashlib.sha256()
+    for rel in scripts:
+        h.update(rel.encode() + b"\0" + (WEB_DIR / "js" / rel).read_bytes())
+    js = f"js-{h.hexdigest()[:12]}"
+    for rel in scripts:
+        dest = out / js / rel
         dest.parent.mkdir(parents=True, exist_ok=True)
-        shutil.copyfile(WEB_DIR / rel, dest)
+        shutil.copyfile(WEB_DIR / "js" / rel, dest)
+    page = (WEB_DIR / "index.html").read_text()
+    assert page.count('src="js/site.js"') == 1
+    (out / "index.html").write_text(page.replace('src="js/site.js"', f'src="{js}/site.js"'))
+    (out / "fonts").mkdir(parents=True, exist_ok=True)
+    for f in sorted((WEB_DIR / "fonts").iterdir()):
+        shutil.copyfile(f, out / "fonts" / f.name)
     (out / "model").mkdir(parents=True, exist_ok=True)
     for name in ("sound.json", man["tokenizer"], man["tokenizer_config"]):
         shutil.copyfile(MODEL_DIR / name, out / "model" / name)
     man = {**man, "model_sha256": sha256(graph)}
+    if repo_url:
+        man["repo_url"] = repo_url
     if model_url:
         man["model_url"] = model_url
     else:

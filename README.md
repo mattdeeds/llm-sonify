@@ -199,6 +199,16 @@ JSONL for `sonify render x.jsonl --timing played`. In headless Chrome every
 token plays at its offline clock time and the worklet plays the same notes
 as Python's render of the same trace.
 
+Below the player (styled after `docs/infographic.html`): the score, the last
+16 tokens heard drawn live (one lane per measurement, the notes the engine
+played), the patch (what each measurement drives in the chosen style) and
+the two clocks. **MIDI out** (Web MIDI: Chrome, Edge, Firefox) sends the
+notes the engine plays to a MIDI port, stamped with the time they are heard:
+channel 1 the melody, 2 the other guesses, 3 surprise, 4 recall, 5 the pad
+(or all on channel 1), plus CC1 unsure, CC16-19 the layer bands, CC20
+drift, CC91 reach; the built-in sound can be muted. On a Mac the IAC Driver
+(Audio MIDI Setup) reaches a DAW. The fonts are in `web/fonts/` (OFL).
+
 ```sh
 uv run sonify web                      # serve web/ at http://localhost:8000/ (bench: /bench.html)
 uv run sonify site --out DIR --model-url URL   # the site to deploy (model/, _headers); no URL: copy the graph in
@@ -219,6 +229,9 @@ uv run python -m sonify.deploy         # the graph (only if it changed), then th
 Hosting needs two headers (COOP `same-origin`, COEP `require-corp`, in the
 `_headers` file `sonify site` writes): without them WASM runs on one thread,
 1.4 tokens/s, below the ambient pace. WebGPU (~20 tokens/s) doesn't need them.
+The site's scripts go in `js-<hash>/` (the hash of their contents), so a
+deploy changes their URLs: mattdeeds.com's zone has browsers keep `.js` files
+for 4 hours, which once served a visitor the old audio code after a fix.
 
 Numbers and decisions: [`docs/plan.md`](docs/plan.md), "Browser version".
 
@@ -236,8 +249,9 @@ plot.py      PNG: controls + token text + bus levels + spectrogram
 examples.py  the contrast set and its measurements
 onnx_model.py   the browser version's graph: model step + features as ONNX, quantizing, OnnxCapturer
 web.py, web/    the browser version: local server, site build; index.html + site.js (the site),
-                engine.js (worker), capture.js (records), bench.html, sound/ (the engines in JS,
-                the AudioWorklet and its live scheduler)
+                score.js (its pictures), midi.js (MIDI out), engine.js (worker), capture.js
+                (records), bench.html, sound/ (the engines in JS, the AudioWorklet and its live
+                scheduler)
 cli.py       sonify ...
 ```
 

@@ -3,7 +3,8 @@
 // Records stream from the worker; the main thread normalizes each one and
 // hands it to the worklet, which gives it a time on its own clock (the
 // prompt sweep, then the clock pace) and plays it. Each token's text shows
-// when its sound is heard.
+// when its sound is heard. Below the player, the score (score.js) draws the
+// last tokens heard, and MIDI out (midi.js) sends the notes to a MIDI port.
 //
 // window.site is the scripted API that sonify/site_check.py drives:
 //   await site.load({ep})                       -> ready info (ep: "auto", "webgpu" or "wasm")
@@ -11,6 +12,9 @@
 //   site.stop()
 import { SoundOut, loadBundle } from "./sound/client.js";
 import { Normalizer, playbackRate } from "./sound/features.js";
+import { MidiOut } from "./midi.js";
+import { bin, drawClock, drawScore, renderPatch } from "./score.js";
+import EXAMPLE from "./score-example.js";
 
 const CACHE_NAME = "llm-sonify-model"; // as in engine.js
 const MODEL_BASE = new URL("model/", location.href).href;
@@ -48,6 +52,10 @@ const state = {
   retire: new Map(), // style -> timer that drops its node after its tail
   run: null,     // the prompt being generated or played
   last: null,    // the last finished run (trace download)
+  out: null,     // GainNode: the built-in sound (muted for MIDI only)
+  builtin: true,
+  midi: new MidiOut(),
+  score: { cols: [], style: null }, // the tokens heard (style null: the example)
 };
 let loadWaiter = null;
 
@@ -82,6 +90,7 @@ async function init() {
   }
   $("prompt").value = EXAMPLES[0].prompt;
   $("hint").textContent = EXAMPLES[0].hint;
+  initMidi();
   // In an iframe (the Hugging Face Space page) the site isn't cross-origin
   // isolated and may not get WebGPU: offer the page on its own.
   if (window.self !== window.top) {
@@ -95,6 +104,11 @@ async function init() {
   [state.man, state.bundle] = await Promise.all([fetchJson(MODEL_BASE + "manifest.json"),
     loadBundle(MODEL_BASE + "sound.json")]);
   await showLoadButton();
+  if (state.man.repo_url) {
+    $("repo").href = state.man.repo_url;
+    $("repo").hidden = false;
+  }
+  drawPictures();
   const notes = [];
   if (!navigator.gpu) notes.push("This browser has no WebGPU, so the model will run on the CPU: slower, "
     + "and the music waits for it now and then.");
@@ -195,12 +209,15 @@ const currentStyle = () => document.querySelector("input[name=style]:checked").v
 function ensureSound(style) {
   if (!state.ctx) {
     state.ctx = new AudioContext({ sampleRate: state.bundle.styles[style].synth.sample_rate, latencyHint: "playback" });
+    state.out = state.ctx.createGain();
+    state.out.gain.value = state.builtin ? 1 : 0;
+    state.out.connect(state.ctx.destination);
   }
   state.ctx.resume().catch(() => {});
   clearTimeout(state.retire.get(style));
   state.retire.delete(style);
   if (!state.sounds.has(style)) {
-    const p = SoundOut.create(state.bundle, style, { ctx: state.ctx, onMessage: (m) => onSound(style, m) });
+    const p = SoundOut.create(state.bundle, style, { ctx: state.ctx, out: state.out, onMessage: (m) => onSound(style, m) });
     p.catch(() => state.sounds.delete(style));
     state.sounds.set(style, p);
   }
@@ -231,6 +248,11 @@ function heardTime(ctx) {
   return ctx.currentTime - (ctx.outputLatency || 0) - (ctx.baseLatency || 0);
 }
 
+// The performance.now() time when AudioContext time t is heard.
+function heardAt(ctx, t) {
+  return performance.now() + (t - heardTime(ctx)) * 1000;
+}
+
 // ------------------------------------------------------------- one prompt
 async function play(prompt = $("prompt").value, { style = currentStyle(), maxNew = Number($("length").value) } = {}) {
   if (!state.ready) throw new Error("load the model first");
@@ -252,6 +274,9 @@ async function play(prompt = $("prompt").value, { style = currentStyle(), maxNew
   setRunning(true);
   $("out").textContent = "";
   $("stats").textContent = "";
+  state.midi.legato = style === "ambient";
+  state.score = { cols: [], style };
+  drawPictures();
   try {
     run.sound = await soundP;
   } catch (err) {
@@ -333,11 +358,15 @@ function onSound(style, m) {
     run.records[m.i].t_play = m.tPlay;
   } else if (m.type === "played") {
     run.queue.push({ ctxTime: m.ctxTime, i: m.i, played: m.played });
+    if (state.midi.port) {
+      state.midi.token(m.played, run.ctrl[m.i] ?? {}, heardAt(run.sound.ctx, m.ctxTime), playbackRate(run.cfg));
+    }
   } else if (m.type === "releasing") {
     run.release = m.release;
     if (m.halted) for (const r of run.records) if (r.t_play >= m.release) delete r.t_play;
   } else if (m.type === "released" && m.final) {
     run.queue.push({ ctxTime: m.ctxTime, released: true });
+    state.midi.release(heardAt(run.sound.ctx, m.ctxTime));
   }
 }
 
@@ -387,7 +416,7 @@ function showToken(run, ev) {
   const rec = run.records[ev.i], ctrl = run.ctrl[ev.i];
   const s = addText(rec.text, rec.phase === "prompt" ? "prompt" : "gen");
   if (rec.phase === "gen") {
-    s.style.setProperty("--h", Math.min(1, Math.max(0, ctrl.entropy)).toFixed(3));
+    s.classList.add(`th${bin(ctrl.entropy)}`);
     if (ev.played.accent) s.classList.add("accent");
     if ((ctrl.reach ?? 0) > 0.8) s.classList.add("recall");
     s.title = `sure ${(100 * (1 - ctrl.entropy)).toFixed(0)}%, p ${rec.p.toFixed(2)}`
@@ -397,6 +426,11 @@ function showToken(run, ev) {
   run.lit = s;
   s.classList.add("now");
   run.shown.push({ i: ev.i, ctxTime: ev.ctxTime, at: performance.now(), played: ev.played });
+  if (rec.phase === "gen" && state.score.style === run.style) {
+    state.score.cols.push({ text: rec.text, ctrl, played: ev.played });
+    if (state.score.cols.length > 64) state.score.cols.splice(0, 32);
+    drawScore($("score"), state.score.cols, run.style, run.cfg, { now: true });
+  }
   const box = $("out");
   if (box.scrollHeight - box.scrollTop - box.clientHeight < 80) box.scrollTop = box.scrollHeight;
 }
@@ -427,6 +461,64 @@ function downloadTrace() {
   setTimeout(() => URL.revokeObjectURL(a.href), 1000);
 }
 
+// -------------------------------------------------------------- pictures
+// The score (the example until the first Play), the patch and the clocks for
+// the chosen style.
+function drawPictures() {
+  if (!state.bundle) return;
+  const style = currentStyle(), cfg = state.bundle.styles[style];
+  const sc = state.score, shown = sc.style ?? style;
+  drawScore($("score"), sc.style ? sc.cols : EXAMPLE[style], shown, state.bundle.styles[shown],
+    { now: Boolean(state.run && sc.cols.length) });
+  $("score-note").textContent = sc.style ? ""
+    : "Until you play: the first 16 tokens after “The capital of France is”.";
+  $("patch-style").textContent = style;
+  renderPatch($("patch"), style);
+  drawClock($("clock"), cfg, Number($("length").value));
+}
+
+// ------------------------------------------------------------------ MIDI
+function initMidi() {
+  if (!MidiOut.supported) return; // Safari: no Web MIDI
+  $("midirow").hidden = false;
+  const fill = () => {
+    const sel = $("midi-out"), keep = sel.value, ports = state.midi.ports();
+    sel.replaceChildren(new Option(ports.length ? "MIDI off" : "No MIDI outputs", ""),
+      ...ports.map((p) => new Option(p.name, p.id)));
+    sel.value = ports.some((p) => p.id === keep) ? keep : "";
+    if (sel.value !== keep) useMidi("");
+  };
+  $("midi-connect").onclick = async () => {
+    try {
+      await state.midi.connect();
+    } catch (e) {
+      $("midi-note").textContent = `MIDI isn't available here (${e.message || e}).`;
+      return;
+    }
+    state.midi.access.onstatechange = fill;
+    fill();
+    $("midi-connect").hidden = true;
+    for (const id of ["midi-label", "midi-out", "midi-split", "builtin-label"]) $(id).hidden = false;
+    $("midi-note").textContent = state.midi.ports().length ? ""
+      : "No MIDI outputs found. On a Mac, turn on the IAC Driver in Audio MIDI Setup to reach a DAW.";
+  };
+  $("midi-out").onchange = () => useMidi($("midi-out").value);
+  $("midi-split").onchange = () => {
+    state.midi.panic();
+    state.midi.split = $("midi-split").value === "split";
+    useMidi($("midi-out").value);
+  };
+  $("builtin").onchange = () => {
+    state.builtin = $("builtin").checked;
+    state.out?.gain.setTargetAtTime(state.builtin ? 1 : 0, state.ctx.currentTime, 0.03);
+  };
+  addEventListener("pagehide", () => state.midi.panic());
+}
+
+function useMidi(id) {
+  state.midi.use(id);
+}
+
 // -------------------------------------------------------------------- UI
 function setRunning(on) {
   $("play").disabled = on || !state.ready;
@@ -448,6 +540,7 @@ $("stop").onclick = () => stop();
 $("forget").onclick = (e) => { e.preventDefault(); forget(); };
 $("trace").onclick = (e) => { e.preventDefault(); downloadTrace(); };
 $("prompt").addEventListener("input", () => { $("hint").textContent = ""; });
+for (const el of document.querySelectorAll("input[name=style], #length")) el.addEventListener("change", drawPictures);
 $("prompt").addEventListener("keydown", (e) => {
   if (e.key === "Enter" && (e.metaKey || e.ctrlKey)) {
     e.preventDefault();

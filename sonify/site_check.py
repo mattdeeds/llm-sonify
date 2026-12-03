@@ -8,6 +8,8 @@ driven through window.site as a visitor would use it.
           the engine played against Python's render of the same trace
           (`--timing played`)
   stop    Stop during a long answer: the run ends, queued tokens are dropped
+  midi    MIDI out through a stand-in port: notes stamped with the time
+          they are heard, sent ahead of it, and every note released
   cache   a second visit loads the model from the Cache API
   wasm    the CPU backend, with and without cross-origin isolation (a host
           that can't set the headers runs WASM on one thread)
@@ -115,6 +117,72 @@ async def timed_play(page, prompt, style, n) -> dict:
     return res
 
 
+# A stand-in MIDI port that records what the page sends: [performance.now(), timestamp, bytes].
+FAKE_MIDI = """(() => {
+  const sent = [];
+  const port = { id: "check", name: "Check port", send(d, ts) { sent.push([performance.now(), ts ?? null, Array.from(d)]); },
+                 clear() {} };
+  navigator.requestMIDIAccess = async () => ({ outputs: new Map([["check", port]]), inputs: new Map(), onstatechange: null });
+  window.__midi = sent;
+})();"""
+
+MIDI_PLAY = """async ([prompt, style, n, split]) => {
+  const $ = (id) => document.getElementById(id);
+  if (!$("midi-connect").hidden) {
+    $("midi-connect").click();
+    while ($("midi-out").options.length < 2) await new Promise(r => setTimeout(r, 20));
+  }
+  $("midi-split").value = split ? "split" : "one";
+  $("midi-split").dispatchEvent(new Event("change"));
+  $("midi-out").value = "check";
+  $("midi-out").dispatchEvent(new Event("change"));
+  $("builtin").checked = false;
+  $("builtin").dispatchEvent(new Event("change"));
+  await new Promise(r => setTimeout(r, 300));
+  const muted = site.state.out.gain.value;
+  $("builtin").checked = true;
+  $("builtin").dispatchEvent(new Event("change"));
+  window.__midi.length = 0;
+  const res = await site.play(prompt, {style, maxNew: n});
+  await new Promise(r => setTimeout(r, 200));
+  return { sent: window.__midi.slice(), muted, note: $("midi-note").textContent,
+           shown: res.shown.map(s => ({ at: s.at, melody: s.played.melody ?? null, recall: s.played.recall ?? null })) };
+}"""
+
+
+def midi_report(res: dict) -> dict:
+    """MIDI out against what was heard: each melody note-on against the time
+    its token's text was shown (that frame, so a little after the sound), how
+    far ahead each message was sent, and whether every note was released."""
+    sent = res["sent"]
+    ons = [(ts, d) for _, ts, d in sent if d[0] & 0xF0 == 0x90 and d[2] > 0]
+    lag = []
+    for sh in res["shown"]:
+        if sh["melody"] is None:
+            continue
+        cand = [ts for ts, d in ons if d[0] & 0x0F == 0 and d[1] == round(sh["melody"]) and ts <= sh["at"] + 50]
+        if cand:
+            lag.append(sh["at"] - max(cand))
+    held: dict = {}
+    order = sorted(range(len(sent)), key=lambda k: (sent[k][1] if sent[k][1] is not None else sent[k][0], k))
+    for k in order:
+        d = sent[k][2]
+        kind, key = d[0] & 0xF0, (d[0] & 0x0F, d[1])
+        if kind == 0x90 and d[2] > 0:
+            held[key] = held.get(key, 0) + 1
+        elif kind == 0x80 or (kind == 0x90 and d[2] == 0):
+            held[key] = max(0, held.get(key, 0) - 1)
+    lead = [ts - t for t, ts, _ in sent if ts is not None]
+    chans = sorted({d[0] & 0x0F for _, d in ons})
+    return {"n_sent": len(sent), "n_on": len(ons), "n_cc": sum(d[0] & 0xF0 == 0xB0 for _, _, d in sent),
+            "channels": [c + 1 for c in chans], "melody_tokens": sum(sh["melody"] is not None for sh in res["shown"]),
+            "melody_found": len(lag), "lag_ms_max": max(lag, default=float("nan")),
+            "lag_ms_median": sorted(lag)[len(lag) // 2] if lag else float("nan"),
+            "lead_ms_min": min(lead, default=float("nan")), "late": sum(x < 0 for x in lead),
+            "stuck": sum(held.values()), "recalls": sum(sh["recall"] is not None for sh in res["shown"]),
+            "muted_gain": res["muted"], "note": res["note"]}
+
+
 def _noise(msgs: list[str]) -> list[str]:
     """Console lines that matter (not onnxruntime's node-placement warning)."""
     return [m for m in msgs if "VerifyEachNodeIsAssignedToAnEp" not in m and "favicon" not in m]
@@ -129,6 +197,7 @@ async def run_checks(url: str, url_open: str, max_new: int, profile: str, names:
     async with async_playwright() as p:
         ctx = await p.chromium.launch_persistent_context(
             profile, channel="chrome", headless=True, args=["--autoplay-policy=no-user-gesture-required"])
+        await ctx.add_init_script(FAKE_MIDI)
         # --- first visit: download, store, play everything
         page, msgs = await open_page(ctx, url, log)
         out["button_first"] = await page.text_content("#load")
@@ -158,6 +227,13 @@ async def run_checks(url: str, url_open: str, max_new: int, profile: str, names:
             "late": sum(r.get("t_play", -1) >= rel for r in tr["records"]), "ms": stop["stop_ms"],
             "error": stop["error"]}
         log(f"  stop: {out['stop']}")
+        # --- MIDI out (a recording stand-in port), both styles, then all on one channel
+        out["midi"] = {}
+        for style, split in (("ambient", True), ("readout", True), ("ambient", False)):
+            res = await page.evaluate(MIDI_PLAY, [CONTRAST["recall"], style, max_new, split])
+            m = midi_report(res)
+            out["midi"][f"{style}, {'channels 1-5' if split else 'all on channel 1'}"] = m
+            log(f"  midi {style} split={split}: {m}")
         out["status_after"] = await page.text_content("#status")
         out["console"]["first"] = _noise(msgs)
         await page.close()
@@ -230,7 +306,19 @@ def table(r: dict, max_new: int) -> str:
               f"- WASM, not isolated (no COOP/COEP headers; {wo['ready']['ep']}): {wo['ready']['threads']} thread, "
               f"{wo['run']['tok_s']:.1f} tokens/s; a {wo['n_prompt']}-token prompt prefills in {wo['prefill_s']:.1f} s.",
               f"- WebGPU, not isolated: {go['ready']['ep']}, {go['run']['tok_s']:.1f} tokens/s.",
-              "", "## Console", ""]
+              "", "## MIDI out", "",
+              "The recall prompt through a stand-in MIDI port that records each message. lag: when the token's text "
+              "showed (the animation frame after its sound) minus its melody note-on's timestamp; ahead: how long "
+              "before its timestamp each message was sent (negative = late); stuck: notes never released. "
+              "Built-in sound off sets the output gain to the value shown.", "",
+              "| style | channels | messages | note-ons | CCs | melody notes | lag median / max | ahead, least | late | stuck | recalls | gain off |",
+              "|---|---|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|"]
+    for k, m in r["midi"].items():
+        style, layout = k.split(", ")
+        lines.append(f"| {style} | {layout}: {m['channels']} | {m['n_sent']} | {m['n_on']} | {m['n_cc']} "
+                     f"| {m['melody_found']}/{m['melody_tokens']} | {m['lag_ms_median']:.1f} / {m['lag_ms_max']:.1f} ms "
+                     f"| {m['lead_ms_min']:.1f} ms | {m['late']} | {m['stuck']} | {m['recalls']} | {m['muted_gain']:.3f} |")
+    lines += ["", "## Console", ""]
     for k, v in r["console"].items():
         lines.append(f"- {k}: " + ("clean" if not v else "; ".join(x[:160] for x in v)))
     return "\n".join(lines) + "\n"

@@ -679,6 +679,45 @@ Phases (stop after each):
   re-rendered from the saved traces: whole-render RMS moves by <= 0.01 dB.
   JS still matches Python (`sound_check`: same max differences, no 16-bit
   sample differs).
+- Follow-ups after deploying (user, 2026-12-02):
+  - "I still hear the pads start up when clicking load the model": not the
+    code (silent on a fresh profile, live) but the browser cache. The
+    mattdeeds.com zone's Browser Cache TTL gives `.js` (not .html or .json)
+    `max-age=14400`, so the user's browser kept the old processor.js for
+    up to 4 hours (pages.dev sends max-age=0). Fix without touching the
+    zone: `build_site` puts the scripts in `js-<12 hex of their sha256>/`
+    and rewrites index.html's one script tag; `_headers` makes `/js-*`
+    immutable for a year (the page itself stays max-age=0). Checked live:
+    index.html revalidates and points at the new directory.
+  - Restyled after docs/infographic.html (the user's favourite): its fonts
+    (Bricolage Grotesque, Instrument Sans, JetBrains Mono; self-hosted in
+    web/fonts/, OFL, since the page is cross-origin isolated), palette,
+    five-colour entropy ramp, panels. "What you hear" and "About" became:
+    the score (web/js/score.js: the last 16 tokens heard, drawn live from
+    each token's controls and the notes the engine played; before the
+    first Play, the first 16 tokens of confident.jsonl as the JS engines
+    play them, web/js/score-example.js), the patch (the six measurements
+    and the chosen style's sounds) and the path plus the two clocks (from
+    the style's playback settings and the chosen length). Text kept short.
+  - MIDI out (web/js/midi.js): the engine's played notes, each message
+    stamped with the performance.now() time its sound is heard (the
+    worklet's block time mapped through getOutputTimestamp). Channels:
+    1 melody (ambient word notes held to the next, light notes for their
+    hold), 2 the other guesses, 3 surprise, 4 recall (at its delay), 5 the
+    pad (held, changed with the chord), or all on 1; per token CC1 unsure,
+    CC16-19 bands, CC20 drift, CC91 reach. Velocity from the engine level
+    (melody -24..-10 dB, guesses -60..-20 dB, below -60 dB not sent).
+    The built-in sound goes through a GainNode that can be muted.
+    site_check drives it through a stand-in port (examples/web-q8/site.md,
+    "MIDI out"): every melody note found, its timestamp within one frame
+    before the text shows (median 7-8 ms, max 17 ms), every message sent
+    57+ ms ahead (none late), no stuck notes, in both styles and on one
+    channel. Not tried with a real synth yet.
+  - Then (user): the spec strip under the lede took too much room, so the
+    model is named in the lede instead; MIDI out got a "?" whose tooltip
+    (hover or tap) lists the channels and CCs, instead of a line of text.
+  - Footer: mattdeeds.com, the model on Hugging Face, and the source on
+    GitHub once it has its own repo (deploy.py's REPO_URL, None for now).
 - Not done: tokens that are part of a UTF-8 character (CJK, emoji) show as
   U+FFFD, as live mode prints them (the record's text is per token).
 

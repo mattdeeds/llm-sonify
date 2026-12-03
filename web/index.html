@@ -4,119 +4,229 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>llm-sonify: hear a language model think</title>
-<meta name="description" content="A small language model runs in your browser. Every word it writes plays as sound, made from what is happening inside it.">
-<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='7' fill='%232f6f62'/%3E%3Cpath d='M6 20v-8M11 24V8M16 18v-4M21 22V10M26 19v-6' stroke='%23f6f5f1' stroke-width='2.6' stroke-linecap='round'/%3E%3C/svg%3E">
+<meta name="description" content="A small language model runs in your browser. Every token it writes plays as sound, made from what is happening inside it.">
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='7' fill='%23151c28'/%3E%3Cpath d='M6 20v-8M11 24V8M16 18v-4M21 22V10M26 19v-6' stroke='%23fb923c' stroke-width='2.6' stroke-linecap='round'/%3E%3C/svg%3E">
+<link rel="preload" href="fonts/instrument-sans-latin.woff2" as="font" type="font/woff2" crossorigin>
+<link rel="preload" href="fonts/bricolage-latin.woff2" as="font" type="font/woff2" crossorigin>
 <style>
+@font-face { font-family: 'Bricolage Grotesque'; font-weight: 400 800; font-display: swap; src: url(fonts/bricolage-latin-ext.woff2) format('woff2'); unicode-range: U+0100-02BA, U+02BD-02C5, U+02C7-02CC, U+02CE-02D7, U+02DD-02FF, U+0304, U+0308, U+0329, U+1D00-1DBF, U+1E00-1E9F, U+1EF2-1EFF, U+2020, U+20A0-20AB, U+20AD-20C4, U+2113, U+2C60-2C7F, U+A720-A7FF; }
+@font-face { font-family: 'Bricolage Grotesque'; font-weight: 400 800; font-display: swap; src: url(fonts/bricolage-latin.woff2) format('woff2'); unicode-range: U+0000-00FF, U+0131, U+0152-0153, U+02BB-02BC, U+02C6, U+02DA, U+02DC, U+0304, U+0308, U+0329, U+2000-206F, U+20AC, U+2122, U+2191, U+2193, U+2212, U+2215, U+FEFF, U+FFFD; }
+@font-face { font-family: 'Instrument Sans'; font-weight: 400 700; font-display: swap; src: url(fonts/instrument-sans-latin-ext.woff2) format('woff2'); unicode-range: U+0100-02BA, U+02BD-02C5, U+02C7-02CC, U+02CE-02D7, U+02DD-02FF, U+0304, U+0308, U+0329, U+1D00-1DBF, U+1E00-1E9F, U+1EF2-1EFF, U+2020, U+20A0-20AB, U+20AD-20C4, U+2113, U+2C60-2C7F, U+A720-A7FF; }
+@font-face { font-family: 'Instrument Sans'; font-weight: 400 700; font-display: swap; src: url(fonts/instrument-sans-latin.woff2) format('woff2'); unicode-range: U+0000-00FF, U+0131, U+0152-0153, U+02BB-02BC, U+02C6, U+02DA, U+02DC, U+0304, U+0308, U+0329, U+2000-206F, U+20AC, U+2122, U+2191, U+2193, U+2212, U+2215, U+FEFF, U+FFFD; }
+@font-face { font-family: 'JetBrains Mono'; font-weight: 400 700; font-display: swap; src: url(fonts/jetbrains-mono-latin-ext.woff2) format('woff2'); unicode-range: U+0100-02BA, U+02BD-02C5, U+02C7-02CC, U+02CE-02D7, U+02DD-02FF, U+0304, U+0308, U+0329, U+1D00-1DBF, U+1E00-1E9F, U+1EF2-1EFF, U+2020, U+20A0-20AB, U+20AD-20C4, U+2113, U+2C60-2C7F, U+A720-A7FF; }
+@font-face { font-family: 'JetBrains Mono'; font-weight: 400 700; font-display: swap; src: url(fonts/jetbrains-mono-latin.woff2) format('woff2'); unicode-range: U+0000-00FF, U+0131, U+0152-0153, U+02BB-02BC, U+02C6, U+02DA, U+02DC, U+0304, U+0308, U+0329, U+2000-206F, U+20AC, U+2122, U+2191, U+2193, U+2212, U+2215, U+FEFF, U+FFFD; }
+
+:root {
+  --bg: #edf0f4; --panel: #ffffff; --ink: #151c28; --muted: #586477; --line: #d2d8e1; --faint: #e4e8ee; --hl: #f3e9c9;
+  --error: #b42318;
+  /* entropy, sure to unsure: the live terminal's five colours */
+  --h0: #16803a; --h1: #5a7d0c; --h2: #a46a00; --h3: #c64a0c; --h4: #cc1f2a;
+  /* one patch-cable colour per measurement */
+  --c-chord: #2a5bd7; --c-pluck: #c22f86; --c-drone: #6a4bc4; --c-echo: #0d8790; --c-drift: #3c485c;
+  --display: "Bricolage Grotesque", "Avenir Next", "Segoe UI", system-ui, sans-serif;
+  --body: "Instrument Sans", -apple-system, "Segoe UI", system-ui, sans-serif;
+  --mono: "JetBrains Mono", ui-monospace, "SF Mono", Menlo, Consolas, monospace;
+  color-scheme: light;
+}
+@media (prefers-color-scheme: dark) {
   :root {
-    --bg: #f6f5f1; --fg: #1d1d1b; --muted: #6b6a64; --line: #dcdad2; --panel: #ffffff;
-    --accent: #2f6f62; --accent-fg: #f6f5f1; --error: #b5482f;
-    --tok-l: 0.50; --tok-c: 0.15; --now: color-mix(in oklab, var(--accent) 16%, transparent);
-    color-scheme: light;
+    --bg: #10141b; --panel: #171c25; --ink: #e6eaf0; --muted: #98a3b4; --line: #2a3240; --faint: #1f2632; --hl: #2c2818;
+    --error: #f87171;
+    --h0: #4ade80; --h1: #a3e635; --h2: #facc15; --h3: #fb923c; --h4: #f87171;
+    --c-chord: #6f9bff; --c-pluck: #ff6fb8; --c-drone: #a88cff; --c-echo: #3cc6cc; --c-drift: #aab5c7;
+    color-scheme: dark;
   }
-  @media (prefers-color-scheme: dark) {
-    :root {
-      --bg: #141513; --fg: #e9e7e1; --muted: #9a988f; --line: #31322e; --panel: #1c1d1a;
-      --accent: #7cc0ae; --accent-fg: #141513; --error: #ef8a6f;
-      --tok-l: 0.78; --tok-c: 0.14; --now: color-mix(in oklab, var(--accent) 22%, transparent);
-      color-scheme: dark;
-    }
-  }
-  * { box-sizing: border-box; }
-  [hidden] { display: none !important; }
-  body { margin: 0; background: var(--bg); color: var(--fg); font: 16px/1.55 system-ui, -apple-system, "Segoe UI", sans-serif; }
-  main { max-width: 820px; margin: 0 auto; padding: 40px 20px 64px; }
-  header h1 { font-size: 30px; line-height: 1.15; margin: 0; letter-spacing: -0.01em; }
-  header h1 span { color: var(--muted); font-weight: 400; }
-  header p { margin: 10px 0 0; color: var(--muted); max-width: 62ch; }
-  section { margin-top: 28px; }
-  .row { display: flex; flex-wrap: wrap; gap: 10px 14px; align-items: center; }
-  button, select { font: inherit; font-size: 15px; padding: 7px 14px; border-radius: 8px; border: 1px solid var(--line);
-                   background: var(--panel); color: var(--fg); cursor: pointer; }
-  button:disabled, select:disabled { opacity: .45; cursor: default; }
-  button.primary { background: var(--accent); color: var(--accent-fg); border-color: var(--accent); font-weight: 600; }
-  button:focus-visible, select:focus-visible, textarea:focus-visible, .chip:focus-visible, label:focus-within {
-    outline: 2px solid var(--accent); outline-offset: 2px; }
-  progress { width: 240px; height: 8px; accent-color: var(--accent); }
-  #status { color: var(--muted); font-size: 15px; }
-  #status.error { color: var(--error); }
-  #notes { color: var(--muted); font-size: 14px; margin: 8px 0 0; }
-  #notes:empty { display: none; }
-  label.field { display: block; font-weight: 600; font-size: 14px; margin-bottom: 6px; }
-  textarea { width: 100%; min-height: 84px; padding: 12px; font: inherit; resize: vertical; background: var(--panel);
-             color: var(--fg); border: 1px solid var(--line); border-radius: 8px; }
-  textarea[readonly] { color: var(--muted); }
-  .examples { margin-top: 10px; }
-  .examples > span { color: var(--muted); font-size: 14px; }
-  .chip { font-size: 14px; padding: 4px 11px; border-radius: 999px; }
-  #hint { color: var(--muted); font-size: 14px; min-height: 1.5em; margin: 8px 0 0; }
-  .controls { margin-top: 14px; justify-content: space-between; }
-  .seg { display: inline-flex; border: 1px solid var(--line); border-radius: 8px; overflow: hidden; background: var(--panel); }
-  .seg label { padding: 7px 14px; font-size: 15px; cursor: pointer; }
-  .seg input { position: absolute; opacity: 0; pointer-events: none; }
-  .seg label:has(input:checked) { background: var(--accent); color: var(--accent-fg); }
-  .seg label:has(input:disabled) { cursor: default; opacity: .6; }
-  .seg label:has(input:checked:disabled) { opacity: 1; }
-  .small { color: var(--muted); font-size: 14px; }
-  #out { margin-top: 18px; background: var(--panel); border: 1px solid var(--line); border-radius: 8px; padding: 16px 18px;
-         min-height: 160px; max-height: 420px; overflow-y: auto; white-space: pre-wrap; overflow-wrap: anywhere;
-         font: 15px/1.7 ui-monospace, "SF Mono", Menlo, Consolas, monospace; }
-  #out:empty::before { content: "The answer appears here as you hear it."; color: var(--muted); font-family: system-ui, sans-serif; }
-  #out .prompt { color: var(--muted); }
-  #out .gen { color: oklch(var(--tok-l) var(--tok-c) calc(150 - 125 * var(--h, 0))); }
-  #out .accent { font-weight: 700; }
-  #out .recall { text-decoration: underline; text-decoration-thickness: 2px; text-underline-offset: 3px; }
-  #out .now { background: var(--now); border-radius: 3px; }
-  .legend { margin-top: 8px; display: flex; flex-wrap: wrap; gap: 6px 18px; color: var(--muted); font-size: 13px; }
-  .ramp { display: inline-block; width: 64px; height: 8px; border-radius: 4px; vertical-align: middle; margin: 0 4px;
-          background: linear-gradient(90deg, oklch(var(--tok-l) var(--tok-c) 150), oklch(var(--tok-l) var(--tok-c) 88), oklch(var(--tok-l) var(--tok-c) 25)); }
-  #stats { color: var(--muted); font-size: 13px; margin-top: 6px; min-height: 1.4em; }
-  details { border-top: 1px solid var(--line); padding: 14px 0 2px; }
-  details:last-of-type { border-bottom: 1px solid var(--line); padding-bottom: 14px; }
-  summary { cursor: pointer; font-weight: 600; }
-  details ul { padding-left: 20px; margin: 10px 0 4px; }
-  details li { margin: 6px 0; }
-  details p { margin: 10px 0 4px; }
-  details h3 { font-size: 15px; margin: 16px 0 0; }
-  .muted { color: var(--muted); }
-  footer { margin-top: 28px; color: var(--muted); font-size: 13px; }
-  footer a, #storage a, details a { color: inherit; }
-  #storage { font-size: 13px; color: var(--muted); margin-top: 8px; }
-  #framed { margin: 20px 0 0; padding: 10px 14px; border: 1px solid var(--accent); border-radius: 8px; font-size: 15px; }
-  #framed a { color: var(--accent); font-weight: 600; }
-  @media (max-width: 560px) {
-    main { padding-top: 24px; }
-    header h1 { font-size: 24px; }
-    .controls { justify-content: flex-start; }
-  }
+}
+* { box-sizing: border-box; }
+[hidden] { display: none !important; }
+body { margin: 0; background: var(--bg); color: var(--ink); font: 15.5px/1.55 var(--body); -webkit-font-smoothing: antialiased; }
+.wrap { max-width: 1160px; margin: 0 auto; padding: 40px max(16px, env(safe-area-inset-right, 0px)) 48px max(16px, env(safe-area-inset-left, 0px));
+        display: grid; gap: 56px; }
+h1, h2, h3 { font-family: var(--display); text-wrap: balance; margin: 0; }
+p { margin: 0; }
+a { color: inherit; }
+code, .mono { font-family: var(--mono); font-size: 0.88em; }
+
+/* ---------- header */
+header { display: grid; gap: 18px; }
+.eyebrow { font-family: var(--mono); font-size: 12px; letter-spacing: 0.06em; color: var(--muted); text-transform: uppercase; }
+.eyebrow a { text-decoration: none; }
+.eyebrow a:hover { text-decoration: underline; }
+h1 { font-size: clamp(2.8rem, 7vw, 4.6rem); font-weight: 800; font-variation-settings: "opsz" 96; letter-spacing: -0.035em; line-height: 0.95; }
+h1 .dash { color: var(--h3); }
+.lede { font-size: 1.15rem; max-width: 64ch; }
+.lede b { font-weight: 650; }
+
+/* ---------- sections */
+section { display: grid; gap: 18px; min-width: 0; }
+.sec-head { display: grid; gap: 6px; max-width: 72ch; }
+.label { font-family: var(--mono); font-size: 11.5px; letter-spacing: 0.1em; text-transform: uppercase; color: var(--muted); }
+h2 { font-size: clamp(1.5rem, 3vw, 2rem); font-weight: 750; letter-spacing: -0.02em; line-height: 1.1; }
+.sec-head p { color: var(--muted); }
+.sec-head p b { color: var(--ink); font-weight: 600; }
+.note { font-size: 13px; color: var(--muted); }
+
+/* ---------- controls */
+button, select { font: 600 14.5px var(--body); padding: 7px 14px; border-radius: 6px; border: 1px solid var(--line);
+                 background: var(--panel); color: var(--ink); cursor: pointer; }
+select { font-weight: 500; }
+button:disabled, select:disabled { opacity: .45; cursor: default; }
+button.primary { background: var(--ink); color: var(--panel); border-color: var(--ink); }
+button:focus-visible, select:focus-visible, textarea:focus-visible, .seg label:focus-within, input:focus-visible {
+  outline: 2px solid var(--c-chord); outline-offset: 2px; }
+.row { display: flex; flex-wrap: wrap; gap: 10px 12px; align-items: center; }
+progress { width: 260px; height: 8px; accent-color: var(--c-chord); }
+#status { color: var(--muted); font-size: 14.5px; }
+#status.error { color: var(--error); }
+#notes { color: var(--muted); font-size: 13.5px; }
+#notes:empty, #status:empty { display: none; }
+#framed { padding: 10px 14px; border: 1px solid var(--c-chord); border-radius: 8px; }
+#framed a { color: var(--c-chord); font-weight: 650; }
+
+.player { display: grid; gap: 14px; }
+.deck { display: grid; grid-template-columns: minmax(0, 5fr) minmax(0, 6fr); gap: 20px; align-items: start; }
+.deck-in, .deck-out { display: grid; gap: 12px; min-width: 0; }
+.field { font-family: var(--mono); font-size: 11.5px; letter-spacing: 0.1em; text-transform: uppercase; color: var(--muted); }
+textarea { width: 100%; min-height: 104px; padding: 12px 14px; font: 15px/1.5 var(--body); resize: vertical; background: var(--panel);
+           color: var(--ink); border: 1px solid var(--line); border-radius: 8px; }
+textarea[readonly] { color: var(--muted); }
+.chips { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; }
+.chips > span { font-family: var(--mono); font-size: 11px; letter-spacing: 0.08em; text-transform: uppercase; color: var(--muted); margin-right: 4px; }
+.chip { font: 500 13.5px var(--body); padding: 3px 11px; border-radius: 999px; }
+#hint { color: var(--muted); font-size: 14px; min-height: 1.55em; }
+.seg { display: inline-flex; border: 1px solid var(--line); border-radius: 6px; overflow: hidden; background: var(--panel); }
+.seg label { padding: 7px 14px; font-size: 14.5px; font-weight: 600; cursor: pointer; }
+.seg input { position: absolute; opacity: 0; pointer-events: none; }
+.seg label:has(input:checked) { background: var(--ink); color: var(--panel); }
+.seg label:has(input:disabled) { cursor: default; opacity: .6; }
+.seg label:has(input:checked:disabled) { opacity: 1; }
+.small { color: var(--muted); font-size: 13.5px; }
+label.small { display: inline-flex; gap: 6px; align-items: center; }
+.midi { display: grid; gap: 8px; border-top: 1px solid var(--line); padding-top: 12px; }
+#midi-note:empty { display: none; }
+.tip { position: relative; display: inline-flex; }
+.tip-btn { width: 24px; height: 24px; padding: 0; border-radius: 50%; font: 700 12px/1 var(--mono); color: var(--muted); }
+.tip-body { position: absolute; left: -10px; bottom: calc(100% + 8px); width: 300px; padding: 10px 12px; border-radius: 6px;
+            background: var(--ink); color: var(--panel); font-size: 13px; line-height: 1.45; z-index: 10;
+            opacity: 0; visibility: hidden; transition: opacity .12s, visibility .12s; pointer-events: none; }
+.tip-body b { font-weight: 700; }
+.tip:hover .tip-body, .tip:focus-within .tip-body { opacity: 1; visibility: visible; }
+
+#out { background: var(--panel); border: 1px solid var(--line); border-radius: 8px; padding: 16px 18px;
+       min-height: 300px; max-height: 460px; overflow-y: auto; white-space: pre-wrap; overflow-wrap: anywhere;
+       font: 14px/1.75 var(--mono); }
+#out:empty::before { content: "The answer appears here as you hear it."; color: var(--muted); font-family: var(--body); }
+#out .prompt { color: var(--muted); opacity: 0.85; }
+#out .accent { font-weight: 700; }
+#out .recall { text-decoration: underline; text-decoration-color: var(--c-echo); text-decoration-thickness: 2px; text-underline-offset: 3px; }
+#out .now { background: var(--hl); border-radius: 3px; }
+.th0 { color: var(--h0); } .th1 { color: var(--h1); } .th2 { color: var(--h2); } .th3 { color: var(--h3); } .th4 { color: var(--h4); }
+.legend { display: flex; flex-wrap: wrap; gap: 6px 20px; align-items: center; font-size: 13px; color: var(--muted); }
+.ramp { display: inline-flex; align-items: center; gap: 6px; }
+.ramp i { display: inline-block; width: 18px; height: 10px; }
+.ramp i:first-of-type { border-radius: 3px 0 0 3px; } .ramp i:last-of-type { border-radius: 0 3px 3px 0; }
+.legend .b { font-weight: 700; color: var(--ink); font-family: var(--mono); }
+.legend .u { color: var(--ink); font-family: var(--mono); text-decoration: underline; text-decoration-color: var(--c-echo); text-decoration-thickness: 2px; text-underline-offset: 3px; }
+.bh0 { background: var(--h0); } .bh1 { background: var(--h1); } .bh2 { background: var(--h2); } .bh3 { background: var(--h3); } .bh4 { background: var(--h4); }
+#stats { color: var(--muted); font-size: 13px; min-height: 1.4em; font-variant-numeric: tabular-nums; }
+
+/* ---------- svg pictures */
+.score-box, .clock-box { background: var(--panel); border: 1px solid var(--line); border-radius: 8px; overflow-x: auto; padding: 14px 10px 6px; }
+.score-box svg, .clock-box svg { display: block; width: 100%; min-width: 820px; height: auto; }
+svg text { font-family: var(--body); fill: var(--ink); }
+svg .mono { font-family: var(--mono); }
+svg .lane-name { font-size: 13px; font-weight: 650; }
+svg .lane-sig { font-size: 11px; fill: var(--muted); }
+svg .tiny { font-size: 10px; fill: var(--muted); font-family: var(--mono); }
+svg .chordname { font-size: 10.5px; font-weight: 700; fill: var(--c-drift); }
+svg .grid { stroke: var(--line); stroke-width: 1; }
+svg .grid-faint { stroke: var(--faint); stroke-width: 1; }
+svg .ref { stroke: var(--muted); stroke-width: 1; stroke-dasharray: 3 3; opacity: 0.7; fill: none; }
+svg .hl { fill: var(--hl); }
+svg text.fh0, .fh0 { fill: var(--h0); } svg text.fh1, .fh1 { fill: var(--h1); } svg text.fh2, .fh2 { fill: var(--h2); }
+svg text.fh3, .fh3 { fill: var(--h3); } svg text.fh4, .fh4 { fill: var(--h4); }
+.f-chord { fill: var(--c-chord); } .s-chord { stroke: var(--c-chord); } .s-echo { stroke: var(--c-echo); }
+.f-pluck { fill: var(--c-pluck); } .f-drone { fill: var(--c-drone); } .f-echo { fill: var(--c-echo); }
+.f-drift { fill: var(--c-drift); } .f-ink { fill: var(--ink); } .f-muted { fill: var(--muted); }
+
+/* ---------- patch */
+.patch { display: grid; gap: 10px; }
+.patch-head, .prow { display: grid; grid-template-columns: minmax(0, 1fr) 74px minmax(0, 1.25fr); align-items: stretch; }
+.patch-head span { font-family: var(--mono); font-size: 11px; letter-spacing: 0.08em; text-transform: uppercase; color: var(--muted); padding: 0 2px 2px; }
+.module { background: var(--panel); border: 1px solid var(--line); border-radius: 8px; padding: 12px 14px; display: grid; gap: 4px;
+          align-content: start; position: relative; min-width: 0; }
+.module h3 { font-size: 1.08rem; font-weight: 700; letter-spacing: -0.01em; }
+.module p { font-size: 14px; color: var(--muted); }
+.module::after { content: ""; position: absolute; top: 50%; width: 12px; height: 12px; margin-top: -6px; border-radius: 50%;
+                 background: var(--panel); border: 3px solid var(--jack, var(--ink)); }
+.module.sig::after { right: -8px; }
+.module.snd::after { left: -8px; }
+.cable { display: block; width: 100%; height: 100%; min-height: 40px; }
+
+/* ---------- path */
+.path { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); background: var(--panel); border: 1px solid var(--line);
+        border-radius: 8px; overflow: hidden; }
+.step { padding: 16px 18px 18px; display: grid; gap: 6px; align-content: start; min-width: 0;
+        border-right: 1px solid var(--line); border-bottom: 1px solid var(--line); }
+.step:nth-child(3n) { border-right: 0; }
+.step:nth-child(n+4) { border-bottom: 0; }
+.step .n { font-family: var(--mono); font-size: 12px; font-weight: 700; color: var(--muted); display: flex; gap: 8px; align-items: baseline; }
+.step .n span { font-family: var(--display); font-size: 1.15rem; color: var(--ink); font-weight: 700; letter-spacing: -0.01em; }
+.step p { font-size: 14px; }
+
+/* ---------- footer */
+footer { border-top: 1px solid var(--line); padding-top: 14px; font-size: 13px; color: var(--muted); display: grid; gap: 8px; }
+.links { display: flex; flex-wrap: wrap; gap: 6px 22px; font-size: 14px; color: var(--ink); }
+
+@media (max-width: 900px) {
+  .deck { grid-template-columns: 1fr; }
+  .prow { grid-template-columns: minmax(0, 1fr) 54px minmax(0, 1fr); }
+  .path { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .step:nth-child(3n) { border-right: 1px solid var(--line); }
+  .step:nth-child(2n) { border-right: 0; }
+  .step:nth-child(n+4) { border-bottom: 1px solid var(--line); }
+  .step:nth-child(n+5) { border-bottom: 0; }
+}
+@media (max-width: 560px) {
+  .wrap { gap: 44px; padding-top: 28px; }
+  .tip-body { width: 250px; }
+  .patch-head { display: none; }
+  .prow { grid-template-columns: 1fr; }
+  .prow .cable { display: none; }
+  .prow .module.snd { margin-top: 8px; border-left: 4px solid var(--jack); }
+  .module::after { display: none; }
+  .path { grid-template-columns: 1fr; }
+  .step, .step:nth-child(n) { border-right: 0; border-bottom: 1px solid var(--line); }
+  .step:last-child { border-bottom: 0; }
+}
 </style>
 </head>
 <body>
-<main>
-  <header>
-    <h1>llm-sonify <span>· hear a language model think</span></h1>
-    <p>A small language model runs in your browser and continues the text you give it. Each word it writes
-      plays as sound, made from what is happening inside the model as it chooses: how sure it is, how surprised,
-      which layers are busy, how far back it looks. Nothing you type leaves your computer.</p>
-  </header>
+<div class="wrap">
 
-  <p id="framed" hidden>This page runs faster on its own: <a id="framed-link" target="_blank" rel="noopener">open it
-    in a new tab</a>.</p>
+<header>
+  <div class="eyebrow"><a href="https://mattdeeds.com">mattdeeds.com</a> / experiments</div>
+  <h1>llm<span class="dash">-</span>sonify</h1>
+  <p class="lede">Hear a small language model think. <b>Qwen3-0.6B</b> runs in your browser and continues your text,
+    and every token it writes plays as sound made from its insides: <b>how sure it is, what else it considered, how
+    hard each layer works, how far back it looks.</b></p>
+</header>
 
-  <section>
-    <div class="row" id="loadrow">
-      <button id="load" class="primary" disabled>Load the model</button>
-      <progress id="prog" max="1" value="0" hidden></progress>
-    </div>
-    <p id="status" role="status"></p>
-    <p id="notes"></p>
-  </section>
+<p id="framed" hidden>This page runs faster on its own: <a id="framed-link" target="_blank" rel="noopener">open it in a new tab</a>.</p>
 
-  <section>
-    <label class="field" for="prompt">Text for the model to continue</label>
-    <textarea id="prompt" spellcheck="false"></textarea>
-    <div class="row examples" id="examples"><span>Try:</span></div>
-    <p id="hint"></p>
-    <div class="row controls">
+<section class="player" aria-label="Play">
+  <div class="row" id="loadrow">
+    <button id="load" class="primary" disabled>Load the model</button>
+    <progress id="prog" max="1" value="0" hidden></progress>
+  </div>
+  <p id="status" role="status"></p>
+  <p id="notes"></p>
+  <div class="deck">
+    <div class="deck-in">
+      <label class="field" for="prompt">Text for the model to continue</label>
+      <textarea id="prompt" spellcheck="false"></textarea>
+      <div class="chips" id="examples"><span>Try</span></div>
+      <p id="hint"></p>
       <div class="row">
         <div class="seg" role="radiogroup" aria-label="Sound">
           <label><input type="radio" name="style" value="ambient" checked>Ambient</label>
@@ -135,69 +245,88 @@
         <button id="play" class="primary" disabled title="Ctrl/Cmd + Enter">Play</button>
         <button id="stop" disabled title="Esc">Stop</button>
       </div>
+      <div class="midi" id="midirow" hidden>
+        <div class="row">
+          <button id="midi-connect" type="button">MIDI out</button>
+          <span class="small" id="midi-label" hidden>MIDI out</span>
+          <span class="tip">
+            <button type="button" class="tip-btn" aria-label="About MIDI out" aria-describedby="midi-help">?</button>
+            <span class="tip-body" id="midi-help" role="tooltip">Plays the notes on your own synth or DAW, in time with
+              the page. <b>Channels</b> 1 melody, 2 other guesses, 3 surprise, 4 recall, 5 pad (4 and 5: ambient only).
+              <b>CC</b> 1 unsure, 16–19 layers, 20 drift, 91 reach. On a Mac, turn on the IAC Driver in Audio MIDI
+              Setup to reach a DAW.</span>
+          </span>
+          <select id="midi-out" aria-label="MIDI output" hidden><option value="">MIDI off</option></select>
+          <select id="midi-split" aria-label="MIDI channels" hidden>
+            <option value="split">Channels 1–5</option>
+            <option value="one">All on channel 1</option>
+          </select>
+          <label class="small" id="builtin-label" hidden><input type="checkbox" id="builtin" checked>Built-in sound</label>
+        </div>
+        <p class="small" id="midi-note"></p>
+      </div>
     </div>
-    <div id="out" aria-label="The model's answer"></div>
-    <div class="legend">
-      <span>colour: sure<span class="ramp"></span>unsure</span>
-      <span><b>bold</b>: a surprise</span>
-      <span><u>underlined</u>: looked far back</span>
-      <span>grey: your text</span>
+    <div class="deck-out">
+      <div id="out" aria-label="The model's answer"></div>
+      <div class="legend">
+        <span class="ramp">sure <i class="bh0"></i><i class="bh1"></i><i class="bh2"></i><i class="bh3"></i><i class="bh4"></i> unsure</span>
+        <span><span class="b">bold</span> surprise</span>
+        <span><span class="u">underline</span> looked far back</span>
+      </div>
+      <p id="stats"></p>
     </div>
-    <p id="stats"></p>
-  </section>
+  </div>
+</section>
 
-  <section>
-    <details>
-      <summary>What you hear</summary>
-      <p>Every measurement is ranked against about 2,800 ordinary tokens, so its level says how unusual this
-        moment is. The model writes faster than it plays: the sound keeps a steady pace, and the text appears as
-        you hear it.</p>
-      <h3>Ambient</h3>
-      <ul>
-        <li><b>Each word is a note</b> of a melody in D dorian, and a word always gets the same step of the scale.
-          Small words (“the”, “of”) are short, quiet notes; punctuation brings rests.</li>
-        <li><b>Sure</b>: the note lands on the chord, bright and struck. <b>Unsure</b>: it strays off the chord
-          and dissolves into the reverb.</li>
-        <li><b>The other words it considered</b>: a quiet halo of high notes, louder when it is torn between them.</li>
-        <li><b>A surprise</b>: a soft chime above the note.</li>
-        <li><b>Busy layers</b>: the pad underneath swells and brightens.</li>
-        <li><b>Looking far back</b> (to a name, the start of a list): more echo; when it looks back hard,
-          the note from where it looked plays again, softly.</li>
-        <li><b>The text moving on</b>: the chords change; a full stop brings them home; a new language
-          changes key.</li>
-      </ul>
-      <h3>Readout</h3>
-      <ul>
-        <li><b>Each word plays a chord</b> of the model's six best guesses, louder the more likely.
-          One clear note means one obvious next word.</li>
-        <li><b>Sure</b>: a soft, clean tone. <b>Unsure</b>: detuned, bell-like and noisy.</li>
-        <li><b>A surprise</b>: a woody pluck.</li>
-        <li><b>Layer activity</b>: four drones, the early layers low and the late layers high.</li>
-        <li><b>Looking far back</b>: echo.</li>
-        <li><b>A sudden change</b> of subject or language: the chord jumps across the stereo field.</li>
-      </ul>
-    </details>
-    <details>
-      <summary>About</summary>
-      <p>The model is <a href="https://huggingface.co/Qwen/Qwen3-0.6B">Qwen3-0.6B</a> (0.6 billion parameters,
-        Apache 2.0), with 8-bit weights, running in your browser with
-        <a href="https://onnxruntime.ai/">ONNX Runtime Web</a>: on the GPU with WebGPU, or on the CPU.
-        It is a raw model, not a chat assistant: it continues your text, always picking its most likely
-        next word, so the same text always gives the same answer and the same music.</p>
-      <p>Ready-made browser versions of the model only say which word comes next, so this one is exported with
-        the measurements built in: for each word, the spread of its guesses, how much each of its 28 layers changes,
-        where its attention goes and how far the meaning drifts. The sound is synthesized in your browser
-        from those numbers.</p>
-      <p>The first visit downloads the model and keeps it in your browser's storage; later visits load it from
-        there. Desktop Chrome or Edge work best; most phones don't have the memory.</p>
-    </details>
-  </section>
+<section aria-labelledby="s-score">
+  <div class="sec-head">
+    <div class="label">The score</div>
+    <h2 id="s-score">The last 16 tokens you heard</h2>
+    <p>One column per token, one lane per measurement. Each is ranked against ordinary text, so <b>0.5 is typical</b>.
+      <span id="score-note"></span></p>
+  </div>
+  <div class="score-box"><svg id="score" role="img" aria-label="The measurements and notes of the last 16 tokens heard"></svg></div>
+</section>
 
-  <footer>
-    <div id="storage" hidden><span id="stored"></span> <a href="#" id="forget">Remove it</a></div>
-    <p><a href="#" id="trace" hidden>Download the last answer's measurements (JSONL)</a></p>
-  </footer>
-</main>
+<section aria-labelledby="s-patch">
+  <div class="sec-head">
+    <div class="label">The patch</div>
+    <h2 id="s-patch">Six measurements, six sounds</h2>
+    <p>What each one drives in the <b id="patch-style">ambient</b> sound.</p>
+  </div>
+  <div class="patch" id="patch">
+    <div class="patch-head"><span>Inside the model</span><span></span><span>Sound</span></div>
+  </div>
+</section>
+
+<section aria-labelledby="s-path">
+  <div class="sec-head">
+    <div class="label">How it works</div>
+    <h2 id="s-path">From your text to your speakers</h2>
+  </div>
+  <div class="path">
+    <div class="step"><div class="n">1 <span>Your text</span></div><p>The model continues it, always taking its likeliest next token: the same text gives the same music.</p></div>
+    <div class="step"><div class="n">2 <span>The model</span></div><p>Qwen3-0.6B on your GPU (WebGPU) or CPU. Nothing you type leaves your computer.</p></div>
+    <div class="step"><div class="n">3 <span>Measure</span></div><p>Exported with the measurements built in: its guesses, each layer's update, where attention looks.</p></div>
+    <div class="step"><div class="n">4 <span>Rank</span></div><p>Each measurement is ranked against 2,800 ordinary tokens: 0.8 means higher than 80% of them.</p></div>
+    <div class="step"><div class="n">5 <span>Pace</span></div><p>It writes faster than you can follow, so the sound keeps a steady pace and the text shows as you hear it.</p></div>
+    <div class="step"><div class="n">6 <span>Synth</span></div><p>A synth in the browser's audio thread plays it, 5 ms at a time, to your speakers or a MIDI port.</p></div>
+  </div>
+  <div class="clock-box"><svg id="clock" role="img" aria-label="The model writes the tokens in a few seconds; you hear them at a steady pace after your text"></svg></div>
+</section>
+
+<footer>
+  <div class="links">
+    <a href="https://mattdeeds.com">mattdeeds.com</a>
+    <a id="repo" hidden>Source on GitHub</a>
+    <a href="https://huggingface.co/mdeeds/llm-sonify-qwen3-0.6b-onnx">The model on Hugging Face</a>
+    <a href="#" id="trace" hidden>Download the last answer's measurements (JSONL)</a>
+  </div>
+  <div id="storage" hidden><span id="stored"></span> <a href="#" id="forget">Remove it</a></div>
+  <div>Qwen3-0.6B by the Qwen team, Apache 2.0. Desktop Chrome or Edge work best; most phones don't have the memory.</div>
+</footer>
+
+</div>
 <script type="module" src="js/site.js"></script>
 </body>
 </html>

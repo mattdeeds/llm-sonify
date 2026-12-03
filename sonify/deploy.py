@@ -34,6 +34,7 @@ from . import config, web
 MODEL_REPO = "llm-sonify-qwen3-0.6b-onnx"
 PAGES_PROJECT = "llm-sonify"
 SITE_URL = "https://sonify.mattdeeds.com"
+REPO_URL = None  # the source, linked from the page's footer once it has its own repo
 
 
 def model_card() -> str:
@@ -126,7 +127,7 @@ def main(argv: list[str] | None = None) -> int:
 
         # 2. the site, pinned to that commit
         site = stage / "site"
-        web.build_site(cfg, site, url)
+        web.build_site(cfg, site, url, repo_url=REPO_URL)
         files = sorted(str(f.relative_to(site)) for f in site.rglob("*") if f.is_file())
         print(f"site: {len(files)} files, graph at {url}")
         if args.dry_run:

@@ -29,10 +29,13 @@ it sounds. Checked in headless Chrome (`sonify.site_check`): every token at
 its clock time, the same notes as Python's render. Live since 2026-12-02 at
 https://sonify.mattdeeds.com (Cloudflare Pages, project llm-sonify; the
 model on Hugging Face, mdeeds/llm-sonify-qwen3-0.6b-onnx); redeploy with
-`python -m sonify.deploy`.
+`python -m sonify.deploy`. The site now looks like the infographic, with a
+live score of the last tokens heard, and can play a MIDI synth (Web MIDI).
 
 ## Next
 - [ ] Try the live site in Chrome (and another browser), both styles #hands
+- [ ] Try MIDI out with a real synth or a DAW (IAC Driver) #hands
+- [ ] Decide on a separate GitHub repo for the source (the footer links it once it exists)
 - [ ] Stretch goals (SAE feature motifs; weights as wavetables) only if asked
 
 ## Milestones
