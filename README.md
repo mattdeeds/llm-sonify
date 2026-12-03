@@ -1,8 +1,8 @@
 # llm-sonify
 
-This project came about by taking the idea of bio-sonification, turning an organism’s bio-signals to make sound or music, and seeing if you could apply it to language models. Here the "biosignal" is a small language model thinking. Using Qwen3-0.6B, each token the model generates become sound: how sure it is, which
+This project came about by taking the idea of bio-sonification, translating an organism’s bio-signals into sound or music, and seeing if you could apply it to language models. Here the "bio-signal" is a small language model thinking. Using Qwen3-0.6B, each token the model generates becomes sound: how sure it is, which
 candidates it weighed, how hard each depth of the network worked, how far back
-it looked, and how far its state moved. Everything is run locally in your browser and the model is downloaded from huggingface (622 MB) during first use.
+it looked, and how far its state moved. Everything is run locally in your browser and the model is downloaded from Hugging Face (622 MB) during first use.
 
 Try it at **https://sonify.mattdeeds.com**
 
