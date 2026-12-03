@@ -1,15 +1,10 @@
 # llm-sonify
 
-Bio-sonification, but the biosignal is a small language model thinking. While
-Qwen3-0.6B writes, each token's internals become sound: how sure it is, which
+This project came about by taking the idea of bio-sonification, turning an organism’s bio-signals to make sound or music, and seeing if you could apply it to language models. Here the "biosignal" is a small language model thinking. Using Qwen3-0.6B, each token the model generates become sound: how sure it is, which
 candidates it weighed, how hard each depth of the network worked, how far back
-it looked, and how far its state moved. The aim is a sound you can learn to
-read by ear: confident or unsure, recalling, switching topic, stuck in a loop.
+it looked, and how far its state moved. Everything is run locally in your browser and the model is downloaded from huggingface (622 MB) during first use.
 
-Try it in your browser at **https://sonify.mattdeeds.com** (the model runs
-locally, a 622 MB download). For a one-page visual explainer, open
-[`docs/infographic.html`](docs/infographic.html) in a browser. It plots real
-per-token values from the example traces.
+Try it at **https://sonify.mattdeeds.com**
 
 ## Setup
 
@@ -203,8 +198,11 @@ as Python's render of the same trace.
 
 Below the player (styled after `docs/infographic.html`): the score, the last
 16 tokens heard drawn live (one lane per measurement, the notes the engine
-played), the patch (what each measurement drives in the chosen style) and
-the two clocks. **MIDI out** (Web MIDI: Chrome, Edge, Firefox) sends the
+played), the patch (each measurement, plainly and then exactly, over a
+diagram of where in the model it is read, and what it drives in the chosen
+style), the two clocks and, at the bottom, **settings**: a few of each
+mapping's parameters, editable (a copy of the style's config, kept in the
+tab; the engine is built again from it at the next Play). **MIDI out** (Web MIDI: Chrome, Edge, Firefox) sends the
 notes the engine plays to a MIDI port, stamped with the time they are heard:
 channel 1 the melody, 2 the other guesses, 3 surprise, 4 recall, 5 the pad
 (or all on channel 1), plus CC1 unsure, CC16-19 the layer bands, CC20
@@ -251,7 +249,7 @@ plot.py      PNG: controls + token text + bus levels + spectrogram
 examples.py  the contrast set and its measurements
 onnx_model.py   the browser version's graph: model step + features as ONNX, quantizing, OnnxCapturer
 web.py, web/    the browser version: local server, site build; index.html + site.js (the site),
-                score.js (its pictures), midi.js (MIDI out), engine.js (worker), capture.js
+                score.js (its pictures), tune.js (its settings), midi.js (MIDI out), engine.js (worker), capture.js
                 (records), bench.html, sound/ (the engines in JS, the AudioWorklet and its live
                 scheduler)
 cli.py       sonify ...

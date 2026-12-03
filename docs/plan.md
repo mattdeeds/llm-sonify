@@ -718,6 +718,35 @@ Phases (stop after each):
     (hover or tap) lists the channels and CCs, instead of a line of text.
   - Footer: mattdeeds.com, the model on Hugging Face, and the source on
     GitHub once it has its own repo (deploy.py's REPO_URL, None for now).
+  - 2026-12-03 (user): the patch was too sparse on what is measured. Each
+    measurement now has a technical line (the quantity, where in the
+    model, how it is reduced: entropy over 151,936 tokens; top 6;
+    surprisal; ‖Δh‖ without the 4 massive dims, per-layer median/IQR,
+    bands of 7; max-head attention distance without the sink, detrended,
+    layers 15-28; drift_ctx after layer 19 vs an EMA of 0.9). Above the
+    rows, a diagram of the taps (drawTaps) over one real step (" is" ->
+    " Paris", examples/onnx-q8/confident.jsonl): the 28 layer update
+    sizes (log scale), the reach bracket, the drift tap, the top 6 with
+    entropy and surprisal. "Measure" and "Rank" in the path say more.
+  - Settings (user's idea, instead of listing each sound's parameters):
+    web/js/tune.js, at the bottom of the page. Per style, 2-5 parameters
+    per mapping (paths into the style's config: thresholds, levels,
+    attacks, echo, key and mode, chord pace), sliders and selects with
+    a reset each and Reset all. Edits stay in the tab; the run's config
+    is a copy with them applied (tunedCfg), the Normalizer and the score
+    use it, and ensureSound builds the style's engine again from it when
+    the edits differ from the ones it was built with (the old node rings
+    out its tail first). delay_max_ms is kept >= delay_min_ms (the delay
+    line is sized from it). The readout's pluck clicks are numpy noise
+    shipped for the default chord's notes only; a note only the settings
+    reach (another lowest note or octave count) now gets JS noise from the
+    same seed instead of throwing (a throw in the worklet's constructor
+    left Play waiting for "ready"; SoundOut.create now rejects on
+    processorerror). Checked: every setting at its min and max (each key
+    and mode) renders two real traces in Node, finite and within full
+    scale (204 renders); in Chrome an edited key moves the melody, Reset
+    all gives back the default notes exactly, console clean; sound_check
+    unchanged (readout still matches Python to 1e-12).
 - Not done: tokens that are part of a UTF-8 character (CJK, emoji) show as
   U+FFFD, as live mode prints them (the record's text is per token).
 

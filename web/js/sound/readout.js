@@ -190,7 +190,8 @@ class Drones {
 
 // -------------------------------------------------------------------- engine
 export class ReadoutEngine {
-  // bundle: web/model/sound.json (clicks: numpy's accent-click noise per note).
+  // bundle: web/model/sound.json (clicks: numpy's accent-click noise per note,
+  // for the shipped chord's notes).
   constructor(cfg, nBands, bundle, { noise = null, limiterZi = null } = {}) {
     this.cfg = cfg;
     this.bundle = bundle;
@@ -289,9 +290,14 @@ export class ReadoutEngine {
         }
       }
     });
-    const nclick = trunc(a.click_ms * sr / 1000);
-    const raw = this.bundle.clicks[String(trunc(note * 100))];
-    if (!raw || raw.length !== nclick) throw new Error(`no accent click for note ${note}`);
+    const nclick = trunc(a.click_ms * sr / 1000), seed = trunc(note * 100);
+    // numpy's noise for the notes the shipped chord reaches (as Python's
+    // render); a note only the page's settings reach gets the JS noise.
+    let raw = this.bundle.clicks[String(seed)];
+    if (!raw || raw.length !== nclick) {
+      const nz = new Noise(seed);
+      raw = Array.from({ length: nclick }, () => nz.normal());
+    }
     let prev = 0.0;
     for (let k = 0; k < nclick; k++) {
       const hann = 0.5 + 0.5 * Math.cos(Math.PI * (1 - nclick + 2 * k) / (nclick - 1));

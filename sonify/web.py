@@ -74,7 +74,7 @@ def build_model_dir(cfg: dict, quant: str = "q8") -> dict:
     return manifest
 
 
-SITE_SCRIPTS = ["engine.js", "capture.js", "site.js", "midi.js", "score.js", "score-example.js"]
+SITE_SCRIPTS = ["engine.js", "capture.js", "site.js", "midi.js", "score.js", "score-example.js", "tune.js"]
 # Cross-origin isolation everywhere; the scripts' directory is named by their
 # hash, so they can be kept for good (mattdeeds.com's zone would otherwise
 # have browsers keep .js files for 4 hours, stale after a deploy).

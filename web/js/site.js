@@ -5,6 +5,8 @@
 // prompt sweep, then the clock pace) and plays it. Each token's text shows
 // when its sound is heard. Below the player, the score (score.js) draws the
 // last tokens heard, and MIDI out (midi.js) sends the notes to a MIDI port.
+// The settings (tune.js) edit a copy of a style's config; its engine is
+// built again from that copy at the next Play.
 //
 // window.site is the scripted API that sonify/site_check.py drives:
 //   await site.load({ep})                       -> ready info (ep: "auto", "webgpu" or "wasm")
@@ -13,8 +15,9 @@
 import { SoundOut, loadBundle } from "./sound/client.js";
 import { Normalizer, playbackRate } from "./sound/features.js";
 import { MidiOut } from "./midi.js";
-import { bin, drawClock, drawScore, renderPatch } from "./score.js";
+import { bin, drawClock, drawScore, drawTaps, renderPatch } from "./score.js";
 import EXAMPLE from "./score-example.js";
+import { renderTune, tunedCfg } from "./tune.js";
 
 const CACHE_NAME = "llm-sonify-model"; // as in engine.js
 const MODEL_BASE = new URL("model/", location.href).href;
@@ -49,13 +52,16 @@ const state = {
   ready: null,   // the worker's ready message
   ctx: null,     // one AudioContext for both styles (same sample rate)
   sounds: new Map(), // style -> Promise<SoundOut>
+  soundKey: new Map(), // style -> the edits its engine was built with (JSON)
   retire: new Map(), // style -> timer that drops its node after its tail
+  edits: { ambient: {}, readout: {} }, // style -> {config path: value}, from the settings
+  tuneStyle: null, // the style the settings show
   run: null,     // the prompt being generated or played
   last: null,    // the last finished run (trace download)
   out: null,     // GainNode: the built-in sound (muted for MIDI only)
   builtin: true,
   midi: new MidiOut(),
-  score: { cols: [], style: null }, // the tokens heard (style null: the example)
+  score: { cols: [], style: null, cfg: null }, // the tokens heard (style null: the example)
 };
 let loadWaiter = null;
 
@@ -108,7 +114,13 @@ async function init() {
     $("repo").href = state.man.repo_url;
     $("repo").hidden = false;
   }
+  drawTaps($("taps"));
   drawPictures();
+  $("tune-reset-all").onclick = () => {
+    for (const style of Object.keys(state.edits)) state.edits[style] = {};
+    state.tuneStyle = null;
+    drawTune();
+  };
   const notes = [];
   if (!navigator.gpu) notes.push("This browser has no WebGPU, so the model will run on the CPU: slower, "
     + "and the music waits for it now and then.");
@@ -204,8 +216,12 @@ async function forget() {
 // ---------------------------------------------------------------- sound
 const currentStyle = () => document.querySelector("input[name=style]:checked").value;
 
-// The style's sound engine, started on first use. Call from a click: the
-// AudioContext is made (and resumed) before any await.
+// A style's config with the settings' edits applied.
+const cfgFor = (style) => tunedCfg(state.bundle.styles[style], state.edits[style]);
+
+// The style's sound engine, started on first use, and built again (the old
+// one rings out) when its settings have changed since. Call from a click:
+// the AudioContext is made (and resumed) before any await.
 function ensureSound(style) {
   if (!state.ctx) {
     state.ctx = new AudioContext({ sampleRate: state.bundle.styles[style].synth.sample_rate, latencyHint: "playback" });
@@ -216,25 +232,43 @@ function ensureSound(style) {
   state.ctx.resume().catch(() => {});
   clearTimeout(state.retire.get(style));
   state.retire.delete(style);
+  const key = JSON.stringify(state.edits[style]);
+  if (state.sounds.has(style) && state.soundKey.get(style) !== key) {
+    dropSound(style, state.bundle.styles[style].playback.tail_s + 1);
+  }
   if (!state.sounds.has(style)) {
-    const p = SoundOut.create(state.bundle, style, { ctx: state.ctx, out: state.out, onMessage: (m) => onSound(style, m) });
-    p.catch(() => state.sounds.delete(style));
+    const bundle = { ...state.bundle, styles: { ...state.bundle.styles, [style]: cfgFor(style) } };
+    const p = SoundOut.create(bundle, style, {
+      ctx: state.ctx, out: state.out,
+      onMessage: (m) => { if (state.sounds.get(style) === p) onSound(style, m); },
+    });
+    p.catch(() => { if (state.sounds.get(style) === p) state.sounds.delete(style); });
     state.sounds.set(style, p);
+    state.soundKey.set(style, key);
   }
   return state.sounds.get(style);
 }
 
+// Stop using a style's engine; drop its node after `afterS` (its tail).
+function dropSound(style, afterS) {
+  const p = state.sounds.get(style);
+  state.sounds.delete(style);
+  state.soundKey.delete(style);
+  setTimeout(async () => {
+    const s = await p.catch(() => null);
+    s?.node.port.postMessage({ type: "dispose" });
+    s?.node.disconnect();
+  }, afterS * 1000);
+}
+
 // Drop the other style's engine once its tail has rung out.
 function retireOthers(style) {
-  for (const [other, p] of state.sounds) {
+  for (const other of state.sounds.keys()) {
     if (other === style || state.retire.has(other)) continue;
     const tail = state.bundle.styles[other].playback.tail_s;
-    state.retire.set(other, setTimeout(async () => {
+    state.retire.set(other, setTimeout(() => {
       state.retire.delete(other);
-      state.sounds.delete(other);
-      const s = await p;
-      s.node.port.postMessage({ type: "dispose" });
-      s.node.disconnect();
+      dropSound(other, 0);
     }, (tail + 1) * 1000));
   }
 }
@@ -265,7 +299,7 @@ async function play(prompt = $("prompt").value, { style = currentStyle(), maxNew
   const soundP = ensureSound(style);
   retireOthers(style);
   const run = {
-    prompt, style, cfg: state.bundle.styles[style], header: null, norm: null, records: [], ctrl: [],
+    prompt, style, cfg: cfgFor(style), header: null, norm: null, records: [], ctrl: [],
     end: null, release: null, halted: false, genDone: false, heardRelease: false, error: null,
     queue: [], shown: [], lit: null, resolve: null,
   };
@@ -275,7 +309,7 @@ async function play(prompt = $("prompt").value, { style = currentStyle(), maxNew
   $("out").textContent = "";
   $("stats").textContent = "";
   state.midi.legato = style === "ambient";
-  state.score = { cols: [], style };
+  state.score = { cols: [], style, cfg: run.cfg };
   drawPictures();
   try {
     run.sound = await soundP;
@@ -418,7 +452,7 @@ function showToken(run, ev) {
   if (rec.phase === "gen") {
     s.classList.add(`th${bin(ctrl.entropy)}`);
     if (ev.played.accent) s.classList.add("accent");
-    if ((ctrl.reach ?? 0) > 0.8) s.classList.add("recall");
+    if ((ctrl.reach ?? 0) > (run.cfg.ambient?.recall?.threshold ?? 0.8)) s.classList.add("recall");
     s.title = `sure ${(100 * (1 - ctrl.entropy)).toFixed(0)}%, p ${rec.p.toFixed(2)}`
       + `, top: ${rec.topk.text.slice(0, 3).map((t) => JSON.stringify(t)).join(" ")}`;
   }
@@ -466,15 +500,34 @@ function downloadTrace() {
 // the chosen style.
 function drawPictures() {
   if (!state.bundle) return;
-  const style = currentStyle(), cfg = state.bundle.styles[style];
+  const style = currentStyle();
   const sc = state.score, shown = sc.style ?? style;
-  drawScore($("score"), sc.style ? sc.cols : EXAMPLE[style], shown, state.bundle.styles[shown],
+  drawScore($("score"), sc.style ? sc.cols : EXAMPLE[style], shown, sc.cfg ?? state.bundle.styles[shown],
     { now: Boolean(state.run && sc.cols.length) });
   $("score-note").textContent = sc.style ? ""
     : "Until you play: the first 16 tokens after “The capital of France is”.";
   $("patch-style").textContent = style;
   renderPatch($("patch"), style);
-  drawClock($("clock"), cfg, Number($("length").value));
+  drawClock($("clock"), cfgFor(style), Number($("length").value));
+  drawTune();
+}
+
+// The settings for the chosen style (drawn again only when it changes).
+function drawTune() {
+  const style = currentStyle();
+  if (state.tuneStyle !== style) {
+    state.tuneStyle = style;
+    $("tune-style").textContent = style;
+    renderTune($("tune"), style, state.bundle.styles[style], state.edits[style], tuneChanged);
+  }
+  tuneChanged();
+}
+
+function tuneChanged() {
+  const style = currentStyle(), n = Object.keys(state.edits[style]).length;
+  const all = Object.values(state.edits).reduce((k, e) => k + Object.keys(e).length, 0);
+  $("tune-reset-all").disabled = all === 0;
+  $("tune-note").textContent = n === 0 ? "" : `${n} changed, heard from the next Play.`;
 }
 
 // ------------------------------------------------------------------ MIDI

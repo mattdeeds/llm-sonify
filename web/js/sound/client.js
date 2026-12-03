@@ -44,7 +44,9 @@ export class SoundOut {
     const so = new SoundOut(ctx, node, bundle, style);
     so.onPlayed = onPlayed;
     so.onMessage = onMessage;
-    await new Promise((resolve) => {
+    await new Promise((resolve, reject) => {
+      // An engine that fails to build (a setting it can't take) never says ready.
+      node.onprocessorerror = () => reject(new Error(`the ${style} sound engine failed to start`));
       node.port.onmessage = (e) => {
         if (e.data.type === "ready") resolve();
         else if (e.data.type === "played") so.onPlayed?.(e.data);

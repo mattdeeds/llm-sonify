@@ -1,7 +1,8 @@
 // The page's pictures, as SVG: the score (the last tokens heard, one column
 // each, one lane per measurement, the notes the engine played), the patch
-// (each measurement and the sound it drives in the chosen style) and the two
-// clocks (the model writes ahead; the sound keeps a steady pace).
+// (each measurement and the sound it drives in the chosen style), the taps
+// (where in the model each measurement is read) and the two clocks (the
+// model writes ahead; the sound keeps a steady pace).
 import { playbackRate } from "./sound/features.js";
 
 const esc = (s) => String(s).replace(/[&<>"]/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" }[c]));
@@ -152,26 +153,36 @@ export function drawScore(svg, cols, style, cfg, { n = 16, now = false } = {}) {
 }
 
 // ------------------------------------------------------------- the patch
-const PATCH = [
-  { sig: "Unsure", what: "How spread out its guesses for the next token are.", jack: ["var(--h0)", "var(--h4)"],
+// Each measurement: what it is, plainly and then exactly (`code` in `how`),
+// and the sound it drives in each style.
+export const PATCH = [
+  { sig: "Unsure", term: "entropy", what: "How spread out its guesses for the next token are.", jack: ["var(--h0)", "var(--h4)"],
+    how: "The entropy of the next-token distribution over all 151,936 tokens, `−Σ p ln p`. Near 0 when one token holds nearly all the probability.",
     ambient: ["Off the chord", "Sure notes land on the chord, struck and bright. Unsure ones stray off it and blur into the reverb."],
     readout: ["Timbre", "Sure: a soft, clean tone. Unsure: detuned, bell-like and noisy."] },
-  { sig: "Guesses", what: "Its six likeliest next tokens, and their odds.", jack: "var(--c-chord)",
+  { sig: "Guesses", term: "top 6", what: "Its six likeliest next tokens, and their odds.", jack: "var(--c-chord)",
+    how: "The six highest probabilities after the softmax. It always writes the likeliest, so the first is the token it writes.",
     ambient: ["Melody and halo", "The chosen token plays the melody, always on the same step of the scale. The other guesses ring softly above."],
     readout: ["Chord", "One note per guess, louder when likelier. One clear note: one obvious next word."] },
-  { sig: "Surprise", what: "How unexpected the chosen token was.", jack: "var(--c-pluck)",
+  { sig: "Surprise", term: "surprisal", what: "How unexpected the chosen token was.", jack: "var(--c-pluck)",
+    how: "`−ln p` of the token it wrote. That is always its top guess, so this is high only when even the best guess was weak.",
     ambient: ["Chime", "A soft bell above the note."],
     readout: ["Pluck", "A woody pluck, an octave up."] },
-  { sig: "Layers", what: "How much each of its 28 layers changed, in four bands.", jack: "var(--c-drone)",
+  { sig: "Layers", term: "update size", what: "How much each of its 28 layers changed, in four bands.", jack: "var(--c-drone)",
+    how: "Each layer adds an update to the token's state, 1,024 numbers (the residual stream). Its size `‖Δh‖`, leaving out 4 dimensions that dwarf the rest, is scored against that layer's typical size, then averaged over layers 1–7, 8–14, 15–21 and 22–28.",
     ambient: ["Pad", "Four voices, early layers lowest. Busy layers swell and brighten."],
     readout: ["Drones", "Four drones, early layers lowest. Busy layers swell and brighten."] },
-  { sig: "Reach", what: "How far back its attention looks.", jack: "var(--c-echo)",
+  { sig: "Reach", term: "attention distance", what: "How far back its attention looks.", jack: "var(--c-echo)",
+    how: "For each of a layer's 16 heads, the attention-weighted average of how many tokens back it looks, leaving out the first token (where idle heads park attention). The furthest-looking head per layer, corrected for context length, averaged over layers 15–28.",
     ambient: ["Echo and recall", "More echo. A hard look back replays the note from where it looked."],
     readout: ["Echo", "More echo the further back it looks."] },
-  { sig: "Drift", what: "How far its state moved from the last few tokens.", jack: "var(--c-drift)",
+  { sig: "Drift", term: "cosine distance", what: "How far its state moved from the last few tokens.", jack: "var(--c-drift)",
+    how: "The cosine distance between its state after layer 19 and the running average of earlier tokens' (roughly the last 10). Jumps at a new sentence, topic or language.",
     ambient: ["Chords", "Drift moves the chord on. A switch, like a new language, changes key. A full stop comes home."],
     readout: ["Stereo", "A big move throws the chord to the left or right."] },
 ];
+
+const code = (s) => esc(s).replace(/`([^`]+)`/g, "<code>$1</code>");
 
 export function renderPatch(host, style) {
   host.querySelectorAll(".prow").forEach((r) => r.remove());
@@ -183,11 +194,85 @@ export function renderPatch(host, style) {
     const [name, desc] = p[style];
     const row = document.createElement("div");
     row.className = "prow";
-    row.innerHTML = `<div class="module sig" style="--jack:${jl}"><h3>${p.sig}</h3><p>${esc(p.what)}</p></div>`
+    row.innerHTML = `<div class="module sig" style="--jack:${jl}"><h3>${p.sig} <span class="term">${esc(p.term)}</span></h3>`
+      + `<p>${esc(p.what)}</p><p class="how">${code(p.how)}</p></div>`
       + `<svg class="cable" viewBox="0 0 74 100" preserveAspectRatio="none" aria-hidden="true">${defs}<path d="M0 50 C 30 ${i % 2 ? 78 : 22}, 44 ${i % 2 ? 22 : 78}, 74 50" fill="none" stroke="${stroke}" stroke-width="5" stroke-linecap="round" vector-effect="non-scaling-stroke"/></svg>`
       + `<div class="module snd" style="--jack:${jr}"><h3>${esc(name)}</h3><p>${esc(desc)}</p></div>`;
     host.append(row);
   });
+}
+
+// ------------------------------------------------------------- the taps
+// Where in the model each measurement is read, drawn over one real step:
+// the pass on " is" (after "The capital of France is") that wrote " Paris"
+// (examples/onnx-q8/confident.jsonl, the 8-bit graph the site runs).
+const TAP = {
+  input: " is",
+  delta: [5.7, 3.9, 4.7, 6.2, 6.4, 8.3, 10.3, 12.1, 11.1, 11.4, 13.4, 14.3, 12.9, 12.7, 15.4, 18.8, 22.8, 36.4,
+          36.8, 50.2, 62.1, 65.9, 86.9, 85.0, 113.7, 95.1, 111.5, 170.1],
+  top: [[" Paris", 0.6766], [" located", 0.0256], [" the", 0.0204], ["...", 0.0153], [" ____", 0.0148], [" ______", 0.0137]],
+  entropy: 2.19,
+};
+
+export function drawTaps(svg) {
+  const S = 150, W = 1100, X = (l) => 92 + l * 19, o = [];
+  const jack = (x, y, color) => o.push(`<circle cx="${x}" cy="${y}" r="5" style="fill:var(--panel);stroke:${color};stroke-width:2.5"/>`);
+  const callout = (x, y, color, name, detail) => {
+    jack(x + 5, y - 4, color);
+    o.push(`<text class="lane-name" x="${x + 16}" y="${y}">${esc(name)}</text>`);
+    o.push(`<text class="lane-sig" x="${x}" y="${y + 16}">${esc(detail)}</text>`);
+  };
+  o.push(`<defs><linearGradient id="tapgrad" x1="0" x2="1" y1="0" y2="0"><stop offset="0" style="stop-color:var(--h0)"/>`
+    + `<stop offset="0.5" style="stop-color:var(--h2)"/><stop offset="1" style="stop-color:var(--h4)"/></linearGradient></defs>`);
+
+  // The token in, and the residual stream through the 28 layers.
+  o.push(`<text class="tiny" x="31" y="${S - 22}" text-anchor="middle">token in</text>`);
+  o.push(`<rect x="0" y="${S - 15}" width="62" height="30" rx="6" style="fill:var(--panel);stroke:var(--line)"/>`);
+  o.push(`<text class="mono" x="31" y="${S + 4}" text-anchor="middle" font-size="12.5">“${esc(TAP.input)}”</text>`);
+  o.push(`<line x1="62" x2="700" y1="${S}" y2="${S}" style="stroke:var(--ink);stroke-width:2"/>`);
+  o.push(`<path d="M700 ${S - 5} L710 ${S} L700 ${S + 5} Z" class="f-ink"/>`);
+  o.push(`<text class="tiny" x="666" y="${S - 8}" text-anchor="middle">softmax</text>`);
+
+  // Layers: one bar per layer (its update size, log scale), bands below.
+  const lo = Math.log(Math.min(...TAP.delta)), hi = Math.log(Math.max(...TAP.delta));
+  TAP.delta.forEach((d, l) => {
+    const h = 10 + 62 * (Math.log(d) - lo) / (hi - lo), band = Math.floor(l / 7);
+    o.push(`<rect class="f-drone" fill-opacity="${0.5 + 0.15 * band}" x="${X(l) + 3}" y="${S - 3 - h}" width="13" height="${h}" rx="1.5"/>`);
+  });
+  o.push(`<text class="tiny" x="${X(0)}" y="${S - 46}">a bar per layer: its update size (log scale)</text>`);
+  for (let b = 0; b < 4; b++) {
+    const x0 = X(7 * b) + 3, x1 = X(7 * b + 7) - 3;
+    o.push(`<path d="M${x0} ${S + 7} v5 H${x1} v-5" fill="none" style="stroke:var(--c-drone);stroke-width:1.5"/>`);
+    o.push(`<text class="tiny" x="${(x0 + x1) / 2}" y="${S + 26}" text-anchor="middle">${7 * b + 1}–${7 * b + 7}</text>`);
+  }
+  callout(X(0), S + 56, "var(--c-drone)", "Layers", "each layer's update size, in 4 bands");
+
+  // Reach: attention in layers 15-28.
+  const r0 = X(14) + 3, r1 = X(28) - 3;
+  o.push(`<path d="M${r0} ${S - 82} v-6 H${r1} v6" fill="none" style="stroke:var(--c-echo);stroke-width:1.5"/>`);
+  callout(r0, S - 116, "var(--c-echo)", "Reach", "the furthest-looking of 16 heads, layers 15–28");
+
+  // Drift: the state after layer 19.
+  const xd = X(19);
+  o.push(`<line x1="${xd}" x2="${xd}" y1="${S + 6}" y2="${S + 44}" class="ref"/>`);
+  jack(xd, S, "var(--c-drift)");
+  callout(xd - 5, S + 56, "var(--c-drift)", "Drift", "state after layer 19 vs. recent tokens");
+
+  // The next-token distribution: its top 6, entropy and surprisal.
+  const x0 = 736, bw = 300;
+  callout(x0, S - 116, "var(--c-chord)", "Guesses", "the 6 likeliest of 151,936");
+  TAP.top.forEach(([t, p], k) => {
+    const y = S - 80 + 15 * k;
+    o.push(`<text class="mono" x="${x0 + 70}" y="${y + 4}" text-anchor="end" font-size="11">“${esc(t)}”</text>`);
+    o.push(`<rect class="f-chord" fill-opacity="${k ? 0.45 : 1}" x="${x0 + 76}" y="${y - 4}" width="${Math.max(1.5, p * bw)}" height="9" rx="1.5"/>`);
+    o.push(`<text class="tiny" x="${x0 + 82 + Math.max(1.5, p * bw)}" y="${y + 4}">${(100 * p).toFixed(p < 0.1 ? 1 : 0)}%</text>`);
+  });
+  const p = TAP.top[0][1];
+  callout(x0, S + 56, "url(#tapgrad)", "Unsure", `entropy of all of them: ${TAP.entropy.toFixed(2)} nats`);
+  callout(x0, S + 96, "var(--c-pluck)", "Surprise", `−ln p of the token it wrote: −ln ${p.toFixed(2)} = ${(-Math.log(p)).toFixed(2)}`);
+
+  svg.setAttribute("viewBox", `0 0 ${W} ${S + 120}`);
+  svg.innerHTML = o.join("");
 }
 
 // ------------------------------------------------------------ the clocks

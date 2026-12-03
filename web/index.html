@@ -131,8 +131,8 @@ label.small { display: inline-flex; gap: 6px; align-items: center; }
 #stats { color: var(--muted); font-size: 13px; min-height: 1.4em; font-variant-numeric: tabular-nums; }
 
 /* ---------- svg pictures */
-.score-box, .clock-box { background: var(--panel); border: 1px solid var(--line); border-radius: 8px; overflow-x: auto; padding: 14px 10px 6px; }
-.score-box svg, .clock-box svg { display: block; width: 100%; min-width: 820px; height: auto; }
+.score-box, .clock-box, .taps-box { background: var(--panel); border: 1px solid var(--line); border-radius: 8px; overflow-x: auto; padding: 14px 10px 6px; }
+.score-box svg, .clock-box svg, .taps-box svg { display: block; width: 100%; min-width: 820px; height: auto; }
 svg text { font-family: var(--body); fill: var(--ink); }
 svg .mono { font-family: var(--mono); }
 svg .lane-name { font-size: 13px; font-weight: 650; }
@@ -151,12 +151,15 @@ svg text.fh3, .fh3 { fill: var(--h3); } svg text.fh4, .fh4 { fill: var(--h4); }
 
 /* ---------- patch */
 .patch { display: grid; gap: 10px; }
-.patch-head, .prow { display: grid; grid-template-columns: minmax(0, 1fr) 74px minmax(0, 1.25fr); align-items: stretch; }
+.patch-head, .prow { display: grid; grid-template-columns: minmax(0, 1.25fr) 74px minmax(0, 1fr); align-items: stretch; }
 .patch-head span { font-family: var(--mono); font-size: 11px; letter-spacing: 0.08em; text-transform: uppercase; color: var(--muted); padding: 0 2px 2px; }
 .module { background: var(--panel); border: 1px solid var(--line); border-radius: 8px; padding: 12px 14px; display: grid; gap: 4px;
           align-content: start; position: relative; min-width: 0; }
 .module h3 { font-size: 1.08rem; font-weight: 700; letter-spacing: -0.01em; }
-.module p { font-size: 14px; color: var(--muted); }
+.module p { font-size: 14px; }
+.module h3 .term { font: 500 11.5px var(--mono); color: var(--muted); letter-spacing: 0; margin-left: 4px; }
+.module p.how { font-size: 13px; line-height: 1.5; color: var(--muted); border-top: 1px dashed var(--line); padding-top: 7px; margin-top: 3px; }
+.module p.how code { color: var(--ink); font-size: 0.92em; white-space: nowrap; }
 .module::after { content: ""; position: absolute; top: 50%; width: 12px; height: 12px; margin-top: -6px; border-radius: 50%;
                  background: var(--panel); border: 3px solid var(--jack, var(--ink)); }
 .module.sig::after { right: -8px; }
@@ -174,6 +177,23 @@ svg text.fh3, .fh3 { fill: var(--h3); } svg text.fh4, .fh4 { fill: var(--h4); }
 .step .n span { font-family: var(--display); font-size: 1.15rem; color: var(--ink); font-weight: 700; letter-spacing: -0.01em; }
 .step p { font-size: 14px; }
 
+/* ---------- settings */
+.tune { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 12px; align-items: start; }
+.tune-card { background: var(--panel); border: 1px solid var(--line); border-radius: 8px; padding: 16px 14px 10px; display: grid;
+             gap: 8px; position: relative; overflow: hidden; min-width: 0; }
+.tune-card::before { content: ""; position: absolute; inset: 0 0 auto 0; height: 4px; background: var(--jack); }
+.tune-card h3 { font-size: 1.05rem; font-weight: 700; letter-spacing: -0.01em; }
+.tune-card h3 span { font: 500 13px var(--body); color: var(--muted); letter-spacing: 0; margin-left: 4px; }
+.tune-row { display: grid; grid-template-columns: minmax(0, 1fr) 50px 44px; gap: 0 8px; align-items: center; font-size: 13px; }
+.tune-row label { grid-column: 1 / -1; color: var(--muted); }
+.tune-row.changed label { color: var(--ink); font-weight: 600; }
+.tune-row input[type=range] { width: 100%; margin: 0; accent-color: var(--ink); }
+.tune-row select { font-size: 13.5px; padding: 3px 8px; }
+.tune-row output { font: 12px var(--mono); text-align: right; font-variant-numeric: tabular-nums; }
+.tune-row.changed output { font-weight: 700; }
+.tune-reset { font: 500 11px var(--mono); padding: 1px 4px; border-radius: 4px; color: var(--muted); }
+#tune-note:empty { display: none; }
+
 /* ---------- footer */
 footer { border-top: 1px solid var(--line); padding-top: 14px; font-size: 13px; color: var(--muted); display: grid; gap: 8px; }
 .links { display: flex; flex-wrap: wrap; gap: 6px 22px; font-size: 14px; color: var(--ink); }
@@ -182,6 +202,7 @@ footer { border-top: 1px solid var(--line); padding-top: 14px; font-size: 13px; 
   .deck { grid-template-columns: 1fr; }
   .prow { grid-template-columns: minmax(0, 1fr) 54px minmax(0, 1fr); }
   .path { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .tune { grid-template-columns: repeat(2, minmax(0, 1fr)); }
   .step:nth-child(3n) { border-right: 1px solid var(--line); }
   .step:nth-child(2n) { border-right: 0; }
   .step:nth-child(n+4) { border-bottom: 1px solid var(--line); }
@@ -196,6 +217,7 @@ footer { border-top: 1px solid var(--line); padding-top: 14px; font-size: 13px; 
   .prow .module.snd { margin-top: 8px; border-left: 4px solid var(--jack); }
   .module::after { display: none; }
   .path { grid-template-columns: 1fr; }
+  .tune { grid-template-columns: 1fr; }
   .step, .step:nth-child(n) { border-right: 0; border-bottom: 1px solid var(--line); }
   .step:last-child { border-bottom: 0; }
 }
@@ -292,8 +314,11 @@ footer { border-top: 1px solid var(--line); padding-top: 14px; font-size: 13px; 
   <div class="sec-head">
     <div class="label">The patch</div>
     <h2 id="s-patch">Six measurements, six sounds</h2>
-    <p>What each one drives in the <b id="patch-style">ambient</b> sound.</p>
+    <p>Each token is one pass through the model's 28 layers. Six measurements are read off that pass, and each one drives
+      one part of the <b id="patch-style">ambient</b> sound. Each is ranked from 0 to 1 against ordinary text, so 0.5 is
+      typical. You can change the sounds' <a href="#tune-section">settings</a> at the bottom of the page.</p>
   </div>
+  <div class="taps-box"><svg id="taps" role="img" aria-label="Where each measurement is read: every layer's update size in four bands, attention reach in layers 15 to 28, drift after layer 19, and the next-token distribution's top 6, entropy and surprisal"></svg></div>
   <div class="patch" id="patch">
     <div class="patch-head"><span>Inside the model</span><span></span><span>Sound</span></div>
   </div>
@@ -307,12 +332,23 @@ footer { border-top: 1px solid var(--line); padding-top: 14px; font-size: 13px; 
   <div class="path">
     <div class="step"><div class="n">1 <span>Your text</span></div><p>The model continues it, always taking its likeliest next token: the same text gives the same music.</p></div>
     <div class="step"><div class="n">2 <span>The model</span></div><p>Qwen3-0.6B on your GPU (WebGPU) or CPU. Nothing you type leaves your computer.</p></div>
-    <div class="step"><div class="n">3 <span>Measure</span></div><p>Exported with the measurements built in: its guesses, each layer's update, where attention looks.</p></div>
-    <div class="step"><div class="n">4 <span>Rank</span></div><p>Each measurement is ranked against 2,800 ordinary tokens: 0.8 means higher than 80% of them.</p></div>
+    <div class="step"><div class="n">3 <span>Measure</span></div><p>Our export of the model returns the measurements with every token: the top 6 and entropy, all 28 layer updates, every head's attention distance and the state after layer 19.</p></div>
+    <div class="step"><div class="n">4 <span>Rank</span></div><p>Raw values don't share a scale: later layers' updates are about 30× bigger, and reach grows with the context. So each is ranked against 2,816 tokens from 22 varied prompts: 0.8 means higher than 80% of them.</p></div>
     <div class="step"><div class="n">5 <span>Pace</span></div><p>It writes faster than you can follow, so the sound keeps a steady pace and the text shows as you hear it.</p></div>
     <div class="step"><div class="n">6 <span>Synth</span></div><p>A synth in the browser's audio thread plays it, 5 ms at a time, to your speakers or a MIDI port.</p></div>
   </div>
   <div class="clock-box"><svg id="clock" role="img" aria-label="The model writes the tokens in a few seconds; you hear them at a steady pace after your text"></svg></div>
+</section>
+
+<section aria-labelledby="s-tune" id="tune-section">
+  <div class="sec-head">
+    <div class="label">Settings</div>
+    <h2 id="s-tune">Tune the sound</h2>
+    <p>Some of the settings behind the <b id="tune-style">ambient</b> sound. Changes are heard from the next Play and last
+      until you leave the page.</p>
+  </div>
+  <div class="row"><button type="button" id="tune-reset-all" disabled>Reset all</button><span class="small" id="tune-note"></span></div>
+  <div class="tune" id="tune"></div>
 </section>
 
 <footer>
@@ -323,7 +359,7 @@ footer { border-top: 1px solid var(--line); padding-top: 14px; font-size: 13px; 
     <a href="#" id="trace" hidden>Download the last answer's measurements (JSONL)</a>
   </div>
   <div id="storage" hidden><span id="stored"></span> <a href="#" id="forget">Remove it</a></div>
-  <div>Qwen3-0.6B by the Qwen team, Apache 2.0. Desktop Chrome or Edge work best; most phones don't have the memory.</div>
+  <div>Qwen3-0.6B by the Qwen team, Apache 2.0. Desktop Chrome or Edge work best.</div>
 </footer>
 
 </div>
